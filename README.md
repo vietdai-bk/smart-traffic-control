@@ -133,7 +133,7 @@ Khi chạy `npm run dev` (hoặc build với `VITE_DEMO_LOGIN=1`), màn hình đ
 | Người vận hành | `operator` | `operator123` | Điều khiển đèn, chuyển chế độ, duyệt đề xuất LLM, giả lập sự cố |
 | Người quản lý | `manager` | `manager123` | Giám sát, thống kê, đánh giá, báo cáo AI, nhật ký (chỉ đọc) |
 
-> ⚠️ Đây là tài khoản mẫu cho môi trường demo. Khi triển khai thật: đổi mật khẩu, đặt `STCS_JWT_SECRET` mạnh.
+> ⚠️ Mật khẩu trên chỉ dùng khi `STCS_DEMO_MODE=1` (mặc định khi chạy local). Khi tắt demo (mặc định trong Docker), lần khởi tạo đầu sinh mật khẩu ngẫu nhiên và ghi vào `STCS_INITIAL_CREDENTIALS_FILE` (mặc định `backend/data/initial_credentials.txt`; Docker: `docker compose exec backend cat /data/initial_credentials.txt`). Đăng nhập, đổi mật khẩu rồi xoá file này. Nếu CSDL cũ vẫn còn mật khẩu mẫu, backend sẽ cảnh báo khi khởi động.
 
 ## 6. Kịch bản kiểm thử gợi ý
 
