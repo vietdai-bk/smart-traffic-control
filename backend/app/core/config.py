@@ -128,8 +128,8 @@ class Settings:
     # LLM Supervisor & trợ lý vận hành — Groq (OpenAI-compatible API)
     groq_api_key: str = field(default_factory=lambda: _env("GROQ_API_KEY", ""))
     groq_base_url: str = field(default_factory=lambda: _env("GROQ_BASE_URL", "https://api.groq.com/openai/v1"))
-    llm_model: str = field(default_factory=lambda: _env("STCS_LLM_MODEL", "openai/gpt-oss-120b"))
-    llm_fast_model: str = field(default_factory=lambda: _env("STCS_LLM_FAST_MODEL", "openai/gpt-oss-20b"))
+    llm_model: str = field(default_factory=lambda: _env("STCS_LLM_MODEL", "qwen/qwen3.8-27b"))
+    llm_fast_model: str = field(default_factory=lambda: _env("STCS_LLM_FAST_MODEL", "qwen/qwen3.8-27b"))
     llm_mode: str = field(default_factory=lambda: _env("STCS_LLM_MODE", "ADVISORY"))  # OFF | ADVISORY | AUTONOMOUS
     llm_interval_s: float = field(default_factory=lambda: float(_env("STCS_LLM_INTERVAL_S", "60")))
     llm_timeout_s: float = field(default_factory=lambda: float(_env("STCS_LLM_TIMEOUT_S", "8")))

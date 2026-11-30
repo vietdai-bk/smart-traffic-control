@@ -75,7 +75,7 @@ cd frontend && npm install && cd ..
    # mở backend/.env và điền: GROQ_API_KEY=gsk_xxx
    ```
 
-3. Khởi động lại backend. Badge **Groq · openai/gpt-oss-120b** xuất hiện trên thẻ *LLM Supervisor*.
+3. Khởi động lại backend. Badge **Groq · qwen/qwen3.8-27b** xuất hiện trên thẻ *LLM Supervisor*.
 
 | Tính năng | Ở đâu | Ghi chú |
 |-----------|-------|---------|
@@ -114,6 +114,16 @@ docker compose up --build -d
 
 Mở <http://localhost:8080>. Dừng: `docker compose down`. Dữ liệu SQLite nằm trong volume `stcs-data`.
 
+### Cách 4 — Host tạm trên Render (miễn phí)
+
+Repo có sẵn `Dockerfile` gộp (build frontend, backend phục vụ luôn) và `render.yaml`.
+
+1. <https://dashboard.render.com> → **New → Blueprint** → kết nối GitHub, chọn repo này.
+2. Nhập các biến được hỏi: `STCS_DATABASE_URL` (chuỗi *Session pooler* của Supabase), `STCS_INITIAL_PASSWORD_ADMIN` / `_OPERATOR` / `_MANAGER` (≥ 8 ký tự, chỉ dùng khi CSDL còn trống), `GROQ_API_KEY` (tuỳ chọn).
+3. **Apply** → chờ build xong, mở `https://stcs-xxxx.onrender.com`.
+
+Giới hạn gói Free: ngủ sau 15 phút không có truy cập (lần mở sau chờ ~1 phút); ổ đĩa không bền nên CSDL đặt trên Supabase (Postgres) để dữ liệu không mất. Backend tự bật RLS cho mọi bảng để chặn Data API của Supabase. Chế độ demo tắt, mật khẩu lấy từ các biến ở bước 2.
+
 ### Lệnh hữu ích
 
 | Lệnh | Tác dụng |
@@ -125,7 +135,7 @@ Mở <http://localhost:8080>. Dừng: `docker compose down`. Dữ liệu SQLite 
 
 ## 5. Tài khoản demo
 
-Khi chạy `npm run dev` (hoặc build với `VITE_DEMO_LOGIN=1`), màn hình đăng nhập có nút **đăng nhập nhanh**.
+Khi backend bật `STCS_DEMO_MODE=1` (mặc định khi chạy local), màn hình đăng nhập có nút **đăng nhập nhanh**.
 
 | Vai trò | Tài khoản | Mật khẩu | Quyền chính |
 |---------|-----------|----------|-------------|
@@ -164,10 +174,11 @@ Vào *Nút giao & Cấu hình → Camera*, đổi nguồn sang `RTSP` / `HTTP` /
 | Biến | Mặc định | Ý nghĩa |
 |------|----------|---------|
 | `STCS_PORT` | `8010` | Cổng backend |
-| `STCS_DATABASE_URL` | `sqlite:///backend/data/stcs.db` | Chuỗi kết nối CSDL |
+| `STCS_DATABASE_URL` | `sqlite:///backend/data/stcs.db` | Chuỗi kết nối CSDL. Dùng Supabase: dán chuỗi *Session pooler* (`postgresql://…pooler.supabase.com:5432/postgres`); bảng và dữ liệu mẫu tự tạo khi khởi động lần đầu |
 | `STCS_JWT_SECRET` | *(trống)* | Chuỗi ngẫu nhiên ≥ 32 ký tự. Bỏ trống → tự sinh và lưu ở `STCS_JWT_SECRET_FILE` (mặc định `backend/data/.jwt_secret`). Giá trị yếu/giá trị mẫu → từ chối khởi động |
 | `STCS_JWT_EXPIRE_MINUTES` | `480` | Thời hạn phiên đăng nhập |
 | `STCS_DEMO_MODE` | `1` (Docker: `0`) | `1` = trang đăng nhập hiện tài khoản mẫu kèm mật khẩu và nút đăng nhập nhanh. **Tắt khi triển khai thật** |
+| `STCS_INITIAL_PASSWORD_<TÊN>` | *(trống)* | Khi tắt demo: mật khẩu khởi tạo cho tài khoản mẫu `<TÊN>` (vd. `STCS_INITIAL_PASSWORD_ADMIN`, ≥ 8 ký tự) thay vì sinh ngẫu nhiên. Dùng cho host không đọc được file mật khẩu (Render Free) |
 | `STCS_TRUSTED_PROXIES` | `127.0.0.1,::1` | IP/CIDR của reverse proxy được tin để đọc `X-Forwarded-For` (IP ghi audit). Docker compose đặt dải mạng nội bộ |
 | `STCS_CAMERA_FILE_DIRS` | `backend/data/videos` | Thư mục được phép dùng làm nguồn camera `FILE` (nhiều thư mục cách nhau bởi `:`). Nguồn RTSP/HTTP không được trỏ tới loopback/link-local (vd. metadata cloud) |
 | `STCS_CORS_ORIGINS` | `http://localhost:5173,…` | Origin được phép |
@@ -175,7 +186,7 @@ Vào *Nút giao & Cấu hình → Camera*, đổi nguồn sang `RTSP` / `HTTP` /
 | `STCS_RESET_DB` | `0` | `1` = xoá và tạo lại CSDL khi khởi động |
 | `GROQ_API_KEY` | (trống) | Khoá Groq; trống = tắt mọi tính năng LLM |
 | `GROQ_BASE_URL` | `https://api.groq.com/openai/v1` | Endpoint OpenAI-compatible |
-| `STCS_LLM_MODEL` | `openai/gpt-oss-120b` | Model cho Supervisor, trợ lý, báo cáo |
+| `STCS_LLM_MODEL` | `qwen/qwen3.8-27b` | Model cho Supervisor, trợ lý, báo cáo |
 | `STCS_LLM_MODE` | `ADVISORY` | Chế độ Supervisor khi khởi động: `OFF` / `ADVISORY` / `AUTONOMOUS` |
 | `STCS_LLM_INTERVAL_S` | `60` | Chu kỳ phân tích định kỳ (giây) |
 | `STCS_LLM_TIMEOUT_S` | `8` | Timeout mỗi lần gọi Supervisor |

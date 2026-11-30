@@ -33,6 +33,12 @@ def _migrate(eng) -> None:
         with eng.begin() as conn:
             conn.execute(text("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0"))
         log.info("Đã thêm cột users.token_version")
+    if eng.dialect.name == "postgresql":
+        # Supabase mở Data API (REST) cho schema public bằng anon key: bật RLS, không policy → API bị chặn hết.
+        # Backend kết nối bằng chủ bảng (postgres) nên không bị ảnh hưởng.
+        with eng.begin() as conn:
+            for table in Base.metadata.sorted_tables:
+                conn.execute(text(f'ALTER TABLE "{table.name}" ENABLE ROW LEVEL SECURITY'))
 
 
 def init_db() -> None:

@@ -1,0 +1,15 @@
+# Chỉ gửi vào build những gì Dockerfile gốc cần (repo có file lớn: .pt, .docx, ảnh, báo cáo)
+*
+!backend/requirements.txt
+!backend/run.py
+!backend/app
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/index.html
+!frontend/vite.config.ts
+!frontend/tsconfig.json
+!frontend/tailwind.config.js
+!frontend/postcss.config.js
+!frontend/src
+!frontend/public
+**/__pycache__

@@ -1,0 +1,34 @@
+# Render Blueprint — tạo dịch vụ: Dashboard → New → Blueprint → chọn repo này.
+# Gói Free: ngủ sau 15 phút không có truy cập, ổ đĩa không bền — vì vậy CSDL đặt trên Supabase (Postgres).
+services:
+  - type: web
+    name: stcs
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/system/health
+    autoDeploy: true
+    envVars:
+      # Không hiện tài khoản/mật khẩu mẫu trên trang đăng nhập công khai
+      - key: STCS_DEMO_MODE
+        value: "0"
+      # Mật khẩu khởi tạo (≥ 8 ký tự) — nhập trên Dashboard, không ghi vào repo
+      - key: STCS_INITIAL_PASSWORD_ADMIN
+        sync: false
+      - key: STCS_INITIAL_PASSWORD_OPERATOR
+        sync: false
+      - key: STCS_INITIAL_PASSWORD_MANAGER
+        sync: false
+      # Giữ secret cố định để phiên đăng nhập không mất mỗi lần dịch vụ ngủ dậy
+      - key: STCS_JWT_SECRET
+        generateValue: true
+      # Load balancer của Render kết nối từ mạng nội bộ 10.x → đọc IP thật trong X-Forwarded-For
+      - key: STCS_TRUSTED_PROXIES
+        value: "10.0.0.0/8"
+      # Chuỗi Session pooler của Supabase (postgresql://...:5432/postgres) — dữ liệu không mất khi dịch vụ khởi động lại
+      - key: STCS_DATABASE_URL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: STCS_LLM_MODE
+        value: ADVISORY

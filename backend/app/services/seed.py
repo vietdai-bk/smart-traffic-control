@@ -81,6 +81,10 @@ def _initial_password(demo_pw: str, username: str, generated: list[tuple[str, st
     """Chế độ demo: mật khẩu mẫu công khai. Ngoài demo: mật khẩu ngẫu nhiên, ghi lại để báo cho quản trị viên."""
     if settings.demo_mode:
         return demo_pw
+    # Host không có shell/ổ đĩa bền (vd. Render Free) không đọc được file mật khẩu → cho đặt qua biến môi trường
+    env_pw = os.environ.get(f"STCS_INITIAL_PASSWORD_{username.upper()}", "")
+    if len(env_pw) >= 8:
+        return env_pw
     pw = secrets.token_urlsafe(12)
     generated.append((username, pw))
     return pw

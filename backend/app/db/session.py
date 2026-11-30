@@ -13,16 +13,26 @@ class Base(DeclarativeBase):
     pass
 
 
-_is_sqlite = settings.database_url.startswith("sqlite")
+def normalize_url(url: str) -> str:
+    """Chuỗi Supabase/Postgres dạng postgres:// hoặc postgresql:// → dùng driver psycopg 3."""
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
+database_url = normalize_url(settings.database_url)
+_is_sqlite = database_url.startswith("sqlite")
 if _is_sqlite:
     from pathlib import Path
 
-    db_path = settings.database_url.replace("sqlite:///", "")
+    db_path = database_url.replace("sqlite:///", "")
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
 
 engine = create_engine(
-    settings.database_url,
-    connect_args={"check_same_thread": False, "timeout": 30} if _is_sqlite else {},
+    database_url,
+    # Postgres: tắt prepared statement để chạy được qua pooler của Supabase (PgBouncer chế độ transaction)
+    connect_args={"check_same_thread": False, "timeout": 30} if _is_sqlite else {"prepare_threshold": None},
     pool_pre_ping=True,
 )
 

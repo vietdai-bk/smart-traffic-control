@@ -53,3 +53,13 @@ def test_warns_about_leftover_demo_passwords(db, monkeypatch):
     db.add(User(username="admin", full_name="A", role="ADMIN", password_hash=hash_password("admin123")))
     db.commit()
     assert seed.warn_demo_passwords(db) == ["admin"]
+
+
+def test_initial_password_from_env(db, tmp_path, monkeypatch):
+    _demo(monkeypatch, False)
+    monkeypatch.setenv("STCS_INITIAL_PASSWORD_ADMIN", "Render-Admin-2026")
+    monkeypatch.setenv("STCS_INITIAL_PASSWORD_OPERATOR", "short")  # < 8 ký tự: bỏ qua, sinh ngẫu nhiên
+    seed.seed_if_empty(db)
+    assert verify_password("Render-Admin-2026", db.query(User).filter_by(username="admin").one().password_hash)
+    creds = (tmp_path / "creds.txt").read_text()
+    assert "admin\t" not in creds and "operator\t" in creds
