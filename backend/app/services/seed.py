@@ -39,8 +39,6 @@ USERS = [
     ("admin", "admin123", "Thái Viết Đại", Role.ADMIN, "admin@stcs.danang.gov.vn", True),
     ("operator", "operator123", "Đoàn Thanh Tuyển", Role.OPERATOR, "operator@stcs.danang.gov.vn", True),
     ("manager", "manager123", "Nguyễn Thị Hà Tiên", Role.MANAGER, "manager@stcs.danang.gov.vn", True),
-    ("viewer", "viewer123", "Lê Minh Quan Sát", Role.VIEWER, "viewer@stcs.danang.gov.vn", True),
-    ("operator2", "operator123", "Phạm Đức Ca Đêm", Role.OPERATOR, "operator2@stcs.danang.gov.vn", False),
 ]
 
 INTERSECTIONS = [
@@ -349,9 +347,6 @@ def _seed_events(db: Session, inters: list[Intersection], rng: random.Random, no
         audits.append(dict(created_at=ts, category="CONFIG", action=action, username="admin", role="ADMIN", target=it.code,
                            description=f"{it.name}: {desc}", details={}, ip="10.10.0.5", result="SUCCESS",
                            intersection_id=it.id))
-    audits.append(dict(created_at=now - timedelta(days=5), category="USER", action="LOCK_USER", username="admin",
-                       role="ADMIN", target="operator2", description="Khoá tài khoản operator2 (nghỉ phép dài hạn)",
-                       details={}, ip="10.10.0.5", result="SUCCESS", intersection_id=None))
     for a in alerts:
         if a["acknowledged_by"]:
             audits.append(dict(created_at=a["acknowledged_at"], category="ALERT", action="ACK_ALERT",

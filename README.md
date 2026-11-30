@@ -125,15 +125,13 @@ Mở <http://localhost:8080>. Dừng: `docker compose down`. Dữ liệu SQLite 
 
 ## 5. Tài khoản demo
 
-Màn hình đăng nhập có nút **đăng nhập nhanh**.
+Khi chạy `npm run dev` (hoặc build với `VITE_DEMO_LOGIN=1`), màn hình đăng nhập có nút **đăng nhập nhanh**.
 
 | Vai trò | Tài khoản | Mật khẩu | Quyền chính |
 |---------|-----------|----------|-------------|
 | Quản trị viên | `admin` | `admin123` | Toàn quyền: cấu hình, tài khoản, nhật ký, LLM |
 | Người vận hành | `operator` | `operator123` | Điều khiển đèn, chuyển chế độ, duyệt đề xuất LLM, giả lập sự cố |
 | Người quản lý | `manager` | `manager123` | Giám sát, thống kê, đánh giá, báo cáo AI, nhật ký (chỉ đọc) |
-| Người xem dữ liệu | `viewer` | `viewer123` | Thống kê, cảnh báo, hỏi trợ lý — không xem video (NFR15) |
-| (bị khoá) | `operator2` | `operator123` | Kiểm thử thông báo "tài khoản bị khoá" |
 
 > ⚠️ Đây là tài khoản mẫu cho môi trường demo. Khi triển khai thật: đổi mật khẩu, đặt `STCS_JWT_SECRET` mạnh.
 

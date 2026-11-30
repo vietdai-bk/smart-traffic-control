@@ -25,9 +25,12 @@ def tokens(client):
     return out
 
 
-def test_login_errors(client):
+def test_login_errors(client, tokens):
     assert login(client, "nobody", "x").status_code == 401
-    assert login(client, "operator2", "operator123").status_code == 403  # tài khoản bị khoá
+    r = client.post("/api/users", headers=tokens["admin"], json={
+        "username": "locked", "full_name": "Tài khoản khoá", "role": "OPERATOR", "password": "secret123", "is_active": False})
+    assert r.status_code == 201, r.text
+    assert login(client, "locked", "secret123").status_code == 403  # tài khoản bị khoá
     r = login(client, "manager", "wrong")
     assert r.status_code == 401 and "Còn" in r.json()["detail"]
 

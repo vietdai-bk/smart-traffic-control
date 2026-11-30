@@ -82,7 +82,11 @@ def fake_llm(monkeypatch):
 
 
 def test_viewer_role_permissions(client):
-    h = _auth(client, "viewer", "viewer123")
+    admin = _auth(client, "admin", "admin123")
+    r = client.post("/api/users", headers=admin, json={
+        "username": "viewer_t", "full_name": "Người xem", "role": "VIEWER", "password": "secret123"})
+    assert r.status_code == 201, r.text
+    h = _auth(client, "viewer_t", "secret123")
     assert client.get("/api/auth/me", headers=h).status_code == 200
     assert client.get("/api/signals/1/state", headers=h).status_code == 403   # không xem video/live (NFR15)
     assert client.post("/api/llm/1/mode", json={"mode": "OFF"}, headers=h).status_code == 403
