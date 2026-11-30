@@ -6,8 +6,8 @@ import type { Calibration, FrameObject, FrameTrack } from "@/lib/types";
 
 const VEHICLE_COLORS = ["#cbd5e1", "#f8fafc", "#334155", "#b91c1c", "#1d4ed8", "#64748b", "#b45309", "#047857"];
 export const CLASS_NAMES = ["car", "motorbike", "bus", "truck"] as const;
-// Cùng bảng màu phân loại đã kiểm định cho biểu đồ (đủ tương phản trên nền sáng)
-export const CLASS_BOX_COLOR = ["#0891B2", "#65A30D", "#DB2777", "#EA580C"];
+// Một màu cho mọi khung: nhãn chữ đã ghi loại xe, nhiều màu chỉ gây nhiễu trên ảnh camera
+export const CLASS_BOX_COLOR = ["#2563EB", "#2563EB", "#2563EB", "#2563EB"];
 
 function yOf(c: Calibration, dist: number) {
   return c.y_horizon + c.A / Math.max(c.cam_offset + dist + c.d0, 1);
@@ -266,7 +266,7 @@ export function drawOverlay(
   ctx.font = "600 10px JetBrains Mono, monospace";
   for (const t of tracks) {
     const [id, x1, y1, x2, y2, cls, conf, stopped] = t;
-    const col = CLASS_BOX_COLOR[cls] ?? "#0891B2";
+    const col = CLASS_BOX_COLOR[cls] ?? "#2563EB";
     const X1 = x1 * w;
     const Y1 = y1 * h;
     const bw = (x2 - x1) * w;

@@ -15,19 +15,19 @@ import { Button, Panel, Segmented, Spinner } from "@/components/ui/primitives";
 import { useAuth } from "@/context/AuthContext";
 import { useLive } from "@/context/LiveContext";
 import { api } from "@/lib/api";
-import { DIRECTIONS, DIR_LABEL, LEVEL_LABEL, fmtInt } from "@/lib/format";
+import { DIRECTIONS, DIR_LABEL, LEVEL_COLOR, LEVEL_LABEL, fmtInt } from "@/lib/format";
 import type { Direction, Intersection, Snapshot } from "@/lib/types";
 import { useDevice } from "@/lib/useMedia";
 
 function KpiStrip({ s }: { s: Snapshot }) {
   const items: { label: string; value: string; unit?: string; color?: string; sub?: string }[] = [
-    { label: "Tình trạng chung", value: LEVEL_LABEL[s.kpi.worst_level], sub: `Mật độ TB ${s.kpi.avg_density.toFixed(0)}%` },
+    { label: "Tình trạng chung", value: LEVEL_LABEL[s.kpi.worst_level], color: LEVEL_COLOR[s.kpi.worst_level], sub: `Mật độ TB ${s.kpi.avg_density.toFixed(0)}%` },
     { label: "Thời gian chờ TB", value: s.kpi.avg_wait_s == null ? "—" : s.kpi.avg_wait_s.toFixed(1), unit: "s", sub: "5 phút gần nhất" },
     { label: "Lưu lượng thông qua", value: fmtInt(s.kpi.flow_vph), unit: "xe/h", sub: "Tổng 4 hướng" },
     { label: "Đã đếm hôm nay", value: fmtInt(s.kpi.today_total), unit: "xe", sub: "Tích lũy từ 00:00" },
   ];
   return (
-    <div className="grid grid-cols-2 gap-2.5 min-[1600px]:grid-cols-4">
+    <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
       {items.map((it) => (
         <div
           key={it.label}
@@ -37,7 +37,8 @@ function KpiStrip({ s }: { s: Snapshot }) {
           <div className="label truncate">{it.label}</div>
           <div className="mt-1 flex items-baseline gap-1.5">
             <span
-              className="num truncate text-xl font-bold tracking-tight"
+              className={`truncate text-lg font-bold tracking-tight min-[1440px]:text-xl ${it.color ? "" : "num"}`}
+              style={it.color ? { color: it.color } : undefined}
             >
               {it.value}
             </span>
@@ -89,7 +90,7 @@ export default function CommandCenterPage() {
         <KpiStrip s={snap} />
 
         <Panel
-          title={`Camera 4 hướng${info ? ` · ${info.name}` : ""}`}
+          title="Camera 4 hướng"
           icon={<Cctv className="h-4 w-4 text-auto" />}
           actions={
             <div className="flex flex-wrap items-center gap-2.5">
@@ -149,12 +150,13 @@ export default function CommandCenterPage() {
 
       {/* ---------------- Cột phải: luôn trong tầm mắt ---------------- */}
       <aside className="space-y-3 xl:sticky xl:top-[calc(var(--header-h,57px)+12px)] xl:max-h-[calc(100vh-var(--header-h,57px)-24px)] xl:overflow-y-auto xl:pb-1 xl:pr-1">
+        {/* Điều khiển đèn đặt trên cùng: thao tác khẩn cấp không được nằm dưới mép màn hình */}
+        <SignalControlPanel snap={snap} />
         <Panel title="Mô phỏng nút giao" bodyClassName="grid-bg p-2 flex items-center justify-center">
           <div className="aspect-square w-full max-w-[360px]">
             <IntersectionTwin snap={snap} nsRoad={info?.ns_road ?? "Trục Bắc–Nam"} ewRoad={info?.ew_road ?? "Trục Đông–Tây"} />
           </div>
         </Panel>
-        <SignalControlPanel snap={snap} />
         <AlertsPanel intersectionId={selectedId} />
       </aside>
 

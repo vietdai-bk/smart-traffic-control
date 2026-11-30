@@ -25,12 +25,12 @@ const SECTIONS: { title: string; hint?: string; fields: FieldDef[] }[] = [
   {
     title: "Thông tin nút giao",
     fields: [
+      { key: "name", label: "Tên nút giao", span: 2 },
       { key: "code", label: "Mã nút giao" },
-      { key: "name", label: "Tên nút giao" },
       { key: "district", label: "Quận / khu vực" },
-      { key: "lanes_per_approach", label: "Số làn mỗi hướng", type: "number" },
       { key: "ns_road", label: "Tên trục Bắc–Nam" },
       { key: "ew_road", label: "Tên trục Đông–Tây" },
+      { key: "lanes_per_approach", label: "Số làn mỗi hướng", type: "number" },
       { key: "latitude", label: "Vĩ độ", type: "number", step: 0.00001 },
       { key: "longitude", label: "Kinh độ", type: "number", step: 0.00001 },
       { key: "description", label: "Mô tả", type: "textarea", span: 2 },
@@ -51,7 +51,7 @@ const SECTIONS: { title: string; hint?: string; fields: FieldDef[] }[] = [
         label: "Chiến lược FAILSAFE",
         type: "select",
         options: [
-          { v: "FIXED_TIME", l: "Chạy chu kỳ cố định chuẩn" },
+          { v: "FIXED_TIME", l: "Chu kỳ cố định" },
           { v: "FLASHING_YELLOW", l: "Chớp vàng tất cả hướng" },
         ],
       },

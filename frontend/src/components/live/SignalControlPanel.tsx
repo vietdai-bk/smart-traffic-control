@@ -264,7 +264,7 @@ export function SignalControlPanel({ snap }: { snap: Snapshot | null }) {
             <Badge color="#94A3B8">Khoá min green {Math.max(0, t.min_green - sig.elapsed).toFixed(0)}s</Badge>
           ) : null}
           {sig.hold && (
-            <Badge color="#A855F7">
+            <Badge color="#3B82F6">
               Giữ P{sig.hold.phase_id} {sig.hold.remaining != null ? `${Math.ceil(sig.hold.remaining)}s` : "∞"} · {sig.hold.by}
             </Badge>
           )}

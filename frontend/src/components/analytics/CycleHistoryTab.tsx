@@ -8,8 +8,8 @@ import { AXIS, ChartTooltip, CURSOR, GRID, Legend } from "../ui/chart";
 import { Field, Select } from "../ui/Form";
 import { Badge, Empty, Pager, Panel, Segmented } from "../ui/primitives";
 
-const NS_COLOR = "#0891B2";
-const EW_COLOR = "#65A30D";
+const NS_COLOR = "#3B82F6";
+const EW_COLOR = "#94A3B8";
 const CLEAR_COLOR = "#475569";
 
 const STATUS_COLOR: Record<string, string> = { EXECUTED: "#10B981", ACCEPTED: "#3B82F6", SCHEDULED: "#F59E0B", REJECTED: "#EF4444" };

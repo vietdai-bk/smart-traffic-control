@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 import clsx from "clsx";
 import { useEffect, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 export function Modal({
   open,
@@ -22,21 +23,30 @@ export function Modal({
   tone?: "danger" | "manual" | "auto";
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  // onClose thường là hàm inline, đổi mỗi lần cha re-render (màn giám sát cập nhật 4 lần/giây).
+  // Giữ trong ref để effect focus chỉ chạy KHI MỞ — tránh giật con trỏ khỏi ô đang nhập.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
     if (!open) return;
     const prev = document.activeElement as HTMLElement | null;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
-    window.setTimeout(() => ref.current?.querySelector<HTMLElement>("[data-autofocus], input, textarea, select")?.focus(), 30);
+    const t = window.setTimeout(() => {
+      const el = ref.current;
+      if (el && !el.contains(document.activeElement)) el.querySelector<HTMLElement>("[data-autofocus], input, textarea, select")?.focus();
+    }, 30);
     return () => {
+      window.clearTimeout(t);
       window.removeEventListener("keydown", onKey);
       prev?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
   if (!open) return null;
-  return (
+  // Portal ra <body>: hộp thoại không phụ thuộc vào vòng đời/khung cuộn của thành phần cha
+  return createPortal(
     <div className="fixed inset-0 z-[90] flex items-start justify-center overflow-y-auto bg-slate-950/65 p-4 pt-[8vh] backdrop-blur-sm" onMouseDown={onClose}>
       <div
         ref={ref}
@@ -67,6 +77,7 @@ export function Modal({
         <div className="p-4">{children}</div>
         {footer && <footer className="flex items-center justify-end gap-2 border-t border-line/70 bg-panel/20 px-4 py-2.5">{footer}</footer>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

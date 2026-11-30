@@ -21,8 +21,8 @@
     --c-stop-ink: 185 28 28;
     --c-auto: 37 99 235;
     --c-auto-ink: 29 78 216;
-    --c-manual: 147 51 234;
-    --c-manual-ink: 126 34 206;
+    --c-manual: 71 85 105;
+    --c-manual-ink: 51 65 85;
     --grid-line: rgba(100, 116, 139, 0.065);
     --shadow-panel: 0 1px 3px 0 rgba(15, 23, 42, 0.05), 0 1px 2px -1px rgba(15, 23, 42, 0.04);
     --shadow-pop: 0 12px 32px -8px rgba(15, 23, 42, 0.14);
@@ -56,8 +56,8 @@
     --c-stop-ink: 248 113 113;
     --c-auto: 59 130 246;
     --c-auto-ink: 96 165 250;
-    --c-manual: 168 85 247;
-    --c-manual-ink: 192 132 252;
+    --c-manual: 203 213 225;
+    --c-manual-ink: 226 232 240;
     --grid-line: rgba(255, 255, 255, 0.035);
     --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.16);
     --shadow-pop: 0 24px 48px -12px rgba(0, 0, 0, 0.75);

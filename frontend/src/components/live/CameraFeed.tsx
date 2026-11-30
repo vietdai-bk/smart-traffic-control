@@ -166,7 +166,7 @@ export function CameraFeed({
             {DIR_LABEL[direction]}
           </span>
           <span className="num truncate text-2xs font-medium text-ink-mute">
-            {cam?.code ?? "Chưa gắn camera"} · {cam?.resolution ?? "—"} · #{cam?.frame_no ?? 0}
+            {cam?.code ?? "Chưa gắn camera"} · {cam?.resolution ?? "—"}
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">

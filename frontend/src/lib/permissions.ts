@@ -23,8 +23,8 @@ export const ROLE_LABEL: Record<string, string> = {
 };
 
 export const ROLE_COLOR: Record<string, string> = {
-  ADMIN: "#F59E0B",
-  OPERATOR: "#3B82F6",
+  ADMIN: "#94A3B8",
+  OPERATOR: "#94A3B8",
   MANAGER: "#94A3B8",
-  VIEWER: "#14B8A6",
+  VIEWER: "#94A3B8",
 };

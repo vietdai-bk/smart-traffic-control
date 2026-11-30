@@ -36,7 +36,7 @@ function WeightBar({ label, w }: { label: string; w: number }) {
   // 0.5 → 2.0, 1.0 là trung lập (vạch giữa ở 1/3)
   const pct = ((w - 0.5) / 1.5) * 100;
   const neutral = (0.5 / 1.5) * 100;
-  const color = w > 1.02 ? "#8B5CF6" : w < 0.98 ? "#94A3B8" : "#64748B";
+  const color = w > 1.02 ? "#94A3B8" : w < 0.98 ? "#94A3B8" : "#64748B";
   return (
     <div className="min-w-0">
       <div className="flex justify-between text-2xs font-semibold text-ink-mute">
@@ -84,10 +84,10 @@ export function LlmSupervisorCard({ snap }: { snap: Snapshot }) {
   return (
     <Panel
       title="LLM Supervisor (tầng 3)"
-      icon={<Sparkles className="h-4 w-4 text-[#8B5CF6]" />}
+      icon={<Sparkles className="h-4 w-4 text-ink-dim" />}
       actions={
         llm.enabled ? (
-          <Badge color="#8B5CF6" title={llm.model}>Groq · {llm.model.split("-").slice(0, 2).join("-")}</Badge>
+          <Badge color="#94A3B8" title={llm.model}>Groq · {llm.model.split("-").slice(0, 2).join("-")}</Badge>
         ) : (
           <Badge color="#94A3B8" title="Đặt GROQ_API_KEY trong backend/.env">Chưa có khoá Groq</Badge>
         )
@@ -148,9 +148,28 @@ export function LlmSupervisorCard({ snap }: { snap: Snapshot }) {
               <div className="text-xs font-bold text-ink">Đề xuất chờ duyệt #{pending.id}</div>
               <span className="num text-2xs text-ink-mute">hết hạn sau {pending.expires_in_s}s</span>
             </div>
-            <div className="mt-1 text-xs text-ink-dim">
-              <b className="text-ink">{STRATEGY_LABEL[pending.strategy] ?? pending.strategy}</b> · B–N ×{pending.weight_ns.toFixed(2)} / Đ–T ×{pending.weight_ew.toFixed(2)} · {pending.duration_min} phút
-            </div>
+            <div className="mt-1 text-xs font-bold text-ink">{STRATEGY_LABEL[pending.strategy] ?? pending.strategy} · hiệu lực {pending.duration_min} phút</div>
+            {/* So sánh hiện tại → đề xuất để người duyệt thấy rõ thay đổi */}
+            <table className="num mt-1.5 w-full text-2xs">
+              <thead>
+                <tr className="text-ink-mute">
+                  <th className="text-left font-semibold">Trọng số</th>
+                  <th className="text-right font-semibold">Hiện tại</th>
+                  <th className="text-right font-semibold">Đề xuất</th>
+                </tr>
+              </thead>
+              <tbody className="text-ink">
+                {([["Bắc–Nam", llm.weight_ns, pending.weight_ns], ["Đông–Tây", llm.weight_ew, pending.weight_ew]] as const).map(([k, cur, nxt]) => (
+                  <tr key={k}>
+                    <td>{k}</td>
+                    <td className="text-right text-ink-mute">×{cur.toFixed(2)}</td>
+                    <td className={`text-right font-bold ${nxt > cur ? "text-ink-dim" : nxt < cur ? "text-warn-ink" : ""}`}>
+                      ×{nxt.toFixed(2)} {nxt !== cur && (nxt > cur ? "▲" : "▼")}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
             <p className="mt-1 text-xs leading-relaxed text-ink-dim">{pending.reason}</p>
             {pending.guard_notes && <p className="mt-1 text-2xs text-warn-ink">Lớp kiểm tra: {pending.guard_notes}</p>}
             {canAct && (
@@ -203,7 +222,7 @@ export function LlmSupervisorCard({ snap }: { snap: Snapshot }) {
         open={confirmAuto}
         onClose={() => setConfirmAuto(false)}
         title="Bật LLM Supervisor chế độ Tự động?"
-        icon={<Sparkles className="h-4 w-4 text-[#8B5CF6]" />}
+        icon={<Sparkles className="h-4 w-4 text-ink-dim" />}
         footer={
           <>
             <Button variant="ghost" onClick={() => setConfirmAuto(false)}>Huỷ</Button>

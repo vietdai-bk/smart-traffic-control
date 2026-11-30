@@ -46,7 +46,7 @@ export function Markdown({ text, className }: { text: string; className?: string
       const quote: string[] = [];
       while (i < lines.length && /^\s*>/.test(lines[i])) quote.push(lines[i++].replace(/^\s*>\s?/, ""));
       blocks.push(
-        <blockquote key={key} className="my-2 border-l-[3px] border-[#8B5CF6]/60 bg-[#8B5CF6]/5 py-1 pl-3 pr-2 text-ink-dim">
+        <blockquote key={key} className="my-2 border-l-[3px] border-line bg-panel/40 py-1 pl-3 pr-2 text-ink-dim">
           {quote.map((q, j) => <div key={j}>{inline(q, `${key}${j}`)}</div>)}
         </blockquote>,
       );

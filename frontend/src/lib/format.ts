@@ -8,10 +8,10 @@ export const CLASSES: VehicleClass[] = ["car", "motorbike", "bus", "truck"];
 export const CLASS_LABEL: Record<VehicleClass, string> = { car: "Ô tô", motorbike: "Xe máy", bus: "Xe buýt", truck: "Xe tải" };
 // Bảng màu phân loại đã kiểm định (CVD ΔE ≥ 11, dải sáng nền tối) — tránh trùng màu trạng thái emerald/amber/red
 export const CLASS_COLOR: Record<VehicleClass, string> = {
-  car: "#0891B2",
-  motorbike: "#65A30D",
-  bus: "#DB2777",
-  truck: "#EA580C",
+  car: "#3B82F6",
+  motorbike: "#93B4EC",
+  bus: "#94A3B8",
+  truck: "#5B6B82",
 };
 export const BEFORE_COLOR = "#64748B";
 export const AFTER_COLOR = "#3B82F6";
@@ -24,8 +24,8 @@ export const MODE_LABEL: Record<Mode, string> = {
 };
 export const MODE_COLOR: Record<Mode, string> = {
   AUTO: "#3B82F6",
-  MANUAL: "#A855F7",
-  FIXED_TIME: "#94A3B8",
+  MANUAL: "#CBD5E1",
+  FIXED_TIME: "#64748B",
   FAILSAFE: "#EF4444",
 };
 

@@ -77,7 +77,7 @@ export function InsightPanel({ snap }: { snap: Snapshot | null }) {
   const [tab, setTab] = useState<"ai" | "log">("ai");
   return (
     <Panel
-      title={tab === "ai" ? "Hiệu suất mô hình AI" : "Nhật ký tác chiến thời gian thực"}
+      title={tab === "ai" ? "Hiệu suất mô hình AI" : "Nhật ký vận hành thời gian thực"}
       icon={<Activity className="h-4 w-4 text-auto" />}
       bodyClassName="p-0"
       actions={

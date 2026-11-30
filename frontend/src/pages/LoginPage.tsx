@@ -6,6 +6,7 @@ import { useTheme } from "@/context/ThemeContext";
 import { ApiError } from "@/lib/api";
 import { ROLE_COLOR } from "@/lib/permissions";
 
+const SHOW_DEMO = import.meta.env.DEV || import.meta.env.VITE_DEMO_LOGIN === "1";
 const DEMO = [
   { username: "admin", password: "admin123", role: "ADMIN", title: "Quản trị viên", can: "Toàn quyền: cấu hình nút giao, camera, tài khoản, nhật ký" },
   { username: "operator", password: "operator123", role: "OPERATOR", title: "Người vận hành", can: "Điều khiển đèn, chuyển chế độ, xác nhận cảnh báo, giả lập sự cố" },
@@ -47,7 +48,7 @@ function SignalHead() {
         >
           {String(left).padStart(2, "0")}
         </div>
-        <div className="mt-2 text-xs font-semibold uppercase tracking-wider text-ink-mute">
+        <div className="mt-2 text-xs font-semibold text-ink-mute">
           {phase === "G" ? "Pha xanh tiếp tục" : phase === "Y" ? "Vàng chuyển tiếp" : "Toàn đỏ → Pha kế tiếp"}
         </div>
       </div>
@@ -102,7 +103,7 @@ export default function LoginPage() {
           className="flex h-9 w-9 items-center justify-center rounded-ctl border border-line/80 bg-surface p-2 text-ink-mute transition-colors hover:bg-panel hover:text-ink active:scale-95"
           title={theme === "dark" ? "Chuyển sang giao diện Sáng" : "Chuyển sang giao diện Tối"}
         >
-          {theme === "dark" ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-blue-600" />}
+          {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
         </button>
       </div>
 
@@ -110,12 +111,12 @@ export default function LoginPage() {
       <section className="hidden flex-col justify-between border-r border-line/80 bg-panel/50 p-12 lg:flex">
         <div className="flex items-center gap-3">
           <div className="flex h-8 w-8 items-center justify-center rounded-ctl bg-slate-900 shadow ring-1 ring-slate-700">
-            <Radio className="h-4 w-4 text-blue-400" />
+            <Radio className="h-4 w-4 text-ink-dim" />
           </div>
           <div>
             <div className="flex items-center gap-2">
               <span className="text-base font-semibold tracking-tight text-ink">STCS</span>
-              <span className="rounded bg-auto/15 px-1.5 py-0.2 text-[10px] font-bold text-auto">ĐÀ NẴNG</span>
+              <span className="rounded border border-line px-1.5 py-0.2 text-[10px] font-bold text-ink-mute">ĐÀ NẴNG</span>
             </div>
             <div className="text-2xs font-medium text-ink-mute">Trung tâm Giám sát & Điều khiển Giao thông</div>
           </div>
@@ -126,7 +127,7 @@ export default function LoginPage() {
           <h1 className="mt-10 text-[2.8rem] font-semibold leading-[1.15] tracking-tight text-ink">
             Mỗi giây đèn xanh
             <br />
-            <span className="text-auto-ink">
+            <span className="text-ink-dim">
               tính từ hàng đợi thật.
             </span>
           </h1>
@@ -138,15 +139,15 @@ export default function LoginPage() {
 
         <dl className="grid max-w-2xl grid-cols-3 gap-8 border-t border-line/60 pt-6 text-sm">
           <div>
-            <dt className="text-2xs font-bold uppercase tracking-wider text-ink-mute">Trình tự chuyển pha</dt>
+            <dt className="text-2xs font-bold text-ink-mute">Trình tự chuyển pha</dt>
             <dd className="num mt-1 font-semibold text-ink">Xanh → Vàng 3s → Đỏ 2s</dd>
           </div>
           <div>
-            <dt className="text-2xs font-bold uppercase tracking-wider text-ink-mute">An toàn tự động</dt>
+            <dt className="text-2xs font-bold text-ink-mute">An toàn tự động</dt>
             <dd className="mt-1 font-semibold text-ink">FAILSAFE tức thì khi lỗi</dd>
           </div>
           <div>
-            <dt className="text-2xs font-bold uppercase tracking-wider text-ink-mute">Phân loại AI Edge</dt>
+            <dt className="text-2xs font-bold text-ink-mute">Phân loại AI Edge</dt>
             <dd className="mt-1 font-semibold text-ink">Ô tô · Xe máy · Buýt · Tải</dd>
           </div>
         </dl>
@@ -157,7 +158,7 @@ export default function LoginPage() {
         <div className="w-full max-w-[420px] rounded-card border border-line/80 bg-surface p-6 sm:p-8 shadow-panel">
           <div className="mb-6">
             <h2 className="text-2xl font-semibold tracking-tight text-ink">Đăng nhập hệ thống</h2>
-            <p className="mt-1 text-xs font-medium text-ink-mute">Truy cập trung tâm tác chiến điều hành giao thông STCS.</p>
+            <p className="mt-1 text-xs font-medium text-ink-mute">Truy cập trung tâm điều hành giao thông STCS.</p>
           </div>
 
           <form onSubmit={onSubmit} className="space-y-4" noValidate>
@@ -210,13 +211,13 @@ export default function LoginPage() {
               className="flex h-11 w-full items-center justify-center gap-2 rounded-ctl bg-auto text-sm font-bold text-white transition-colors hover:brightness-95 disabled:opacity-60"
             >
               {busy === "form" && <Loader2 className="h-4 w-4 animate-spin" />}
-              Đăng nhập phiên tác chiến
+              Đăng nhập
             </button>
           </form>
 
-          {/* Tài khoản mẫu tiện dụng */}
-          <div className="mt-8 border-t border-line/60 pt-6">
-            <p className="text-2xs font-bold uppercase tracking-wider text-ink-mute">Đăng nhập nhanh tài khoản mẫu</p>
+          {/* Tài khoản mẫu: chỉ hiện khi dev hoặc build demo (VITE_DEMO_LOGIN=1), không lộ mật khẩu trên production */}
+          {SHOW_DEMO && <div className="mt-8 border-t border-line/60 pt-6">
+            <p className="text-2xs font-bold text-ink-mute">Đăng nhập nhanh tài khoản mẫu</p>
             <div className="mt-2.5 space-y-2">
               {DEMO.map((d) => (
                 <button
@@ -242,7 +243,7 @@ export default function LoginPage() {
             <p className="mt-3 text-2xs text-ink-mute">
               Bảo mật: Sai mật khẩu 5 lần liên tiếp sẽ tạm khóa tài khoản 5 phút để bảo vệ hệ thống.
             </p>
-          </div>
+          </div>}
         </div>
       </section>
     </div>

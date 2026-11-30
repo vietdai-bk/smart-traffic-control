@@ -89,7 +89,7 @@ function AlertsTab({ names, intersections }: { names: Record<number, string>; in
       <div className="flex flex-wrap items-end gap-2 rounded-panel border border-line bg-surface p-3">
         <Field label="Trạng thái" className="w-[170px]">
           <Select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
-            <option value="OPEN">Đang mở (chưa đóng)</option>
+            <option value="OPEN">Đang mở</option>
             <option value="ACTIVE">Chưa xác nhận</option>
             <option value="ACKNOWLEDGED">Đã xác nhận</option>
             <option value="RESOLVED">Đã đóng</option>

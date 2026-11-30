@@ -208,20 +208,18 @@ export function StatsTab({ intersections }: { intersections: Intersection[] }) {
         <>
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-6">
             {[
-              { label: "Tổng phương tiện", value: fmtInt(overview.total), unit: "xe", sub: `${fmtInt(overview.pcu)} PCU`, color: "#3B82F6" },
-              { label: "Lưu lượng trung bình", value: fmtInt(overview.avg_flow_vph), unit: "xe/h", color: "#10B981" },
+              { label: "Tổng phương tiện", value: fmtInt(overview.total), unit: "xe", sub: `${fmtInt(overview.pcu)} PCU` },
+              { label: "Lưu lượng trung bình", value: fmtInt(overview.avg_flow_vph), unit: "xe/h" },
               {
                 label: "Giờ cao điểm",
                 value: overview.peak_hour ? fmtHour(overview.peak_hour) : "—",
                 sub: overview.peak_hour ? `${fmtInt(overview.peak_hour_total)} xe · ${new Date(overview.peak_hour).toLocaleDateString("vi-VN")}` : undefined,
-                color: "#F59E0B",
               },
               { label: "Mật độ trung bình", value: fmtNum(overview.avg_density), unit: "%", sub: `cao nhất ${fmtNum(overview.max_density)}%` },
               { label: "Hàng đợi trung bình", value: fmtNum(overview.avg_queue_m), unit: "m", sub: `dài nhất ${fmtNum(overview.max_queue_m)} m` },
               { label: "Thời gian chờ TB", value: fmtNum(overview.avg_wait_s), unit: "s" },
             ].map((s) => (
               <div key={s.label} className="relative min-w-0 rounded-panel border border-line/80 bg-surface p-3 shadow-panel transition-all hover:border-auto/50">
-                {s.color && <span className="absolute inset-x-0 top-0 h-[3px] rounded-t-panel" style={{ background: s.color }} />}
                 <Stat label={s.label} value={s.value} unit={s.unit} sub={s.sub} />
               </div>
             ))}
@@ -319,7 +317,7 @@ export function StatsTab({ intersections }: { intersections: Intersection[] }) {
                     <XAxis dataKey="time" tickFormatter={tickTime} {...AXIS} minTickGap={36} />
                     <YAxis {...AXIS} axisLine={false} width={44} domain={[0, 100]} />
                     <Tooltip content={<ChartTooltip unit="%" labelFormatter={(l) => fmtDateTime(String(l))} />} />
-                    <Line type="monotone" dataKey="avg_density" name="Mật độ TB" stroke="#0891B2" strokeWidth={2} dot={false} isAnimationActive={false} />
+                    <Line type="monotone" dataKey="avg_density" name="Mật độ TB" stroke="#3B82F6" strokeWidth={2} dot={false} isAnimationActive={false} />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
@@ -332,7 +330,7 @@ export function StatsTab({ intersections }: { intersections: Intersection[] }) {
                     <XAxis dataKey="time" tickFormatter={tickTime} {...AXIS} minTickGap={36} />
                     <YAxis {...AXIS} axisLine={false} width={44} />
                     <Tooltip content={<ChartTooltip unit="s" labelFormatter={(l) => fmtDateTime(String(l))} />} />
-                    <Line type="monotone" dataKey="avg_wait_s" name="Chờ TB" stroke="#DB2777" strokeWidth={2} dot={false} isAnimationActive={false} />
+                    <Line type="monotone" dataKey="avg_wait_s" name="Chờ TB" stroke="#3B82F6" strokeWidth={2} dot={false} isAnimationActive={false} />
                   </LineChart>
                 </ResponsiveContainer>
               </div>

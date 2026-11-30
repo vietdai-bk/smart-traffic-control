@@ -32,11 +32,11 @@ const PERM_LABEL: Record<string, string> = {
 
 const CAT_COLOR: Record<string, string> = {
   AUTH: "#94A3B8",
-  SIGNAL_CONTROL: "#A855F7",
+  SIGNAL_CONTROL: "#94A3B8",
   ALERT: "#F59E0B",
   DEVICE: "#EF4444",
-  CONFIG: "#3B82F6",
-  USER: "#0891B2",
+  CONFIG: "#94A3B8",
+  USER: "#94A3B8",
   SYSTEM: "#64748B",
 };
 const CAT_LABEL: Record<string, string> = {
@@ -67,7 +67,7 @@ function UsersTab() {
   }, [q, toast]);
   useEffect(load, [load]);
   useEffect(() => {
-    api.get<typeof roles>("/users/roles").then((items) => setRoles(items.filter((r) => r.role !== "VIEWER"))).catch(() => undefined);
+    api.get<typeof roles>("/users/roles").then(setRoles).catch(() => undefined);
   }, []);
 
   const save = async () => {
@@ -204,7 +204,7 @@ function UsersTab() {
               <th className="px-3 py-2 text-left font-medium">Quyền</th>
               {roles.map((r) => (
                 <th key={r.role} className="px-2 py-2 font-medium" style={{ color: tone(ROLE_COLOR[r.role], 75) }}>
-                  {r.role}
+                  {ROLE_LABEL[r.role]}
                 </th>
               ))}
             </tr>

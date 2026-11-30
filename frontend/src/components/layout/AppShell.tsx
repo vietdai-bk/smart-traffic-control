@@ -178,13 +178,13 @@ function Brand({ compact }: { compact?: boolean }) {
           <span className="h-1.5 w-1.5 rounded-full bg-amber-400 opacity-60" />
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_5px_#34d399]" />
         </div>
-        <Radio className="absolute right-1 top-1 h-2.5 w-2.5 text-blue-400/80" />
+        <Radio className="absolute right-1 top-1 h-2.5 w-2.5 text-ink-mute" />
       </div>
       {!compact && (
         <div className="min-w-0 leading-tight">
           <div className="flex items-center gap-1.5">
             <span className="text-[15px] font-extrabold tracking-tight text-ink">STCS</span>
-            <span className="num rounded bg-auto/15 px-1 py-0.2 text-[10px] font-bold text-auto">AI-TOC</span>
+            <span className="num rounded border border-line px-1 py-0.2 text-[10px] font-bold text-ink-mute">AI-TOC</span>
           </div>
           <div className="truncate text-2xs font-medium text-ink-mute">Điều khiển giao thông</div>
         </div>
@@ -250,7 +250,7 @@ function MoreSheet({ open, onClose, items, alertBadge }: { open: boolean; onClos
         )}
         <div className="mt-2 space-y-0.5 border-t border-line/60 pt-2">
           <button className={row} onClick={toggleTheme}>
-            {theme === "dark" ? <Sun className="h-[18px] w-[18px] text-amber-400" /> : <Moon className="h-[18px] w-[18px] text-blue-600" />}
+            {theme === "dark" ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
             {theme === "dark" ? "Giao diện sáng" : "Giao diện tối"}
           </button>
           <button className={row} onClick={() => setMuted(!muted)}>
@@ -380,7 +380,7 @@ export function AppShell() {
 
             <button
               onClick={() => setMuted(!muted)}
-              className={clsx("hidden rounded-ctl border border-line/60 p-2 transition-all hover:bg-panel md:block", muted ? "text-ink-mute" : "border-warn/30 bg-warn/10 text-warn")}
+              className={clsx("hidden h-9 w-9 items-center justify-center rounded-ctl border transition-all hover:bg-panel md:flex", muted ? "border-warn/40 bg-warn/10 text-warn" : "border-line/70 bg-surface text-ink-dim")}
               title={muted ? "Bật âm báo sự cố" : "Tắt âm báo"}
               aria-label={muted ? "Bật âm báo sự cố" : "Tắt âm báo"}
             >
@@ -392,24 +392,24 @@ export function AppShell() {
                 onClick={() => navigate("/alerts")}
                 className={clsx(
                   "flex h-10 shrink-0 items-center gap-1.5 rounded-ctl border px-2.5 text-xs font-semibold shadow-sm transition-all md:h-9 md:gap-2",
-                  activeCount > 0 ? "border-stop/60 bg-stop/15 text-stop-ink ring-1 ring-stop/30 hover:bg-stop/20" : "border-line/70 bg-surface text-ink-dim hover:bg-panel",
+                  totalAlertBadge > 0 ? "border-stop/60 bg-stop/15 text-stop-ink ring-1 ring-stop/30 hover:bg-stop/20" : "border-line/70 bg-surface text-ink-dim hover:bg-panel",
                 )}
-                title="Cảnh báo chưa xác nhận"
-                aria-label={`${activeCount} cảnh báo chưa xác nhận`}
+                title={`${activeCount} cảnh báo chưa xác nhận · ${incidentCount} sự cố thiết bị đang mở`}
+                aria-label={`${totalAlertBadge} cảnh báo và sự cố cần xử lý`}
               >
                 <Siren className={clsx("h-4 w-4", activeCount > 0 && "animate-blink text-stop")} />
-                <span className="num font-bold">{activeCount}</span>
-                <span className="hidden sm:inline">cảnh báo</span>
+                <span className="num font-bold">{totalAlertBadge}</span>
+                <span className="hidden sm:inline">cần xử lý</span>
               </button>
             )}
 
             <button
               onClick={toggleTheme}
               className="hidden h-9 w-9 items-center justify-center rounded-ctl border border-line/70 bg-surface text-ink-dim shadow-sm transition-all hover:bg-panel hover:text-ink active:scale-95 md:flex"
-              title={theme === "dark" ? "Chuyển sang Giao diện Sáng (Ban ngày)" : "Chuyển sang Giao diện Tối (Tác chiến TOC)"}
+              title={theme === "dark" ? "Chuyển sang Giao diện Sáng (Ban ngày)" : "Chuyển sang Giao diện Tối (Ban đêm)"}
               aria-label="Đổi giao diện sáng/tối"
             >
-              {theme === "dark" ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-blue-600" />}
+              {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
 
             <Clock />
