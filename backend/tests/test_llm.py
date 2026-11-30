@@ -180,3 +180,28 @@ def test_qwen_skips_reasoning_and_caps_tokens():
 
     assert _reasoning_effort("qwen/qwen3.8-27b") == "none"
     assert _reasoning_effort("openai/gpt-oss-120b") == "low"
+
+
+def test_stream_keeps_parallel_tool_calls_without_index(monkeypatch):
+    """Gemini stream nhiều tool call song song không kèm index — không được gộp thành một."""
+    import asyncio
+    import json as _json
+
+    import httpx
+
+    from app.llm import client as llm_client
+
+    chunks = [{"choices": [{"delta": {"tool_calls": [{"id": f"c{i}", "type": "function",
+                                                       "function": {"name": n, "arguments": "{}"}}]}}]}
+              for i, n in enumerate(["list_intersections", "list_active_alerts"])]
+    sse = "".join(f"data: {_json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
+    transport = httpx.MockTransport(lambda req: httpx.Response(200, text=sse))
+    real = httpx.AsyncClient
+    monkeypatch.setattr(llm_client.httpx, "AsyncClient", lambda **kw: real(transport=transport, **kw))
+    monkeypatch.setattr(llm_client, "is_configured", lambda: True)
+
+    async def run():
+        return [d async for k, d in llm_client.chat_stream([{"role": "user", "content": "x"}]) if k == "tool_calls"]
+
+    calls = asyncio.run(run())[0]
+    assert [c["function"]["name"] for c in calls] == ["list_intersections", "list_active_alerts"]

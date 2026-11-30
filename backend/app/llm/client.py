@@ -189,7 +189,8 @@ async def chat_stream(
                             content.append(delta["content"])
                             yield "delta", delta["content"]
                         for tc in delta.get("tool_calls") or []:
-                            slot = calls.setdefault(tc.get("index", 0),
+                            # Groq gửi từng mẩu kèm index; Gemini gửi mỗi lệnh gọi trọn vẹn và không có index
+                            slot = calls.setdefault(tc["index"] if "index" in tc else len(calls),
                                                     {"id": None, "type": "function", "function": {"name": "", "arguments": ""}})
                             if tc.get("id"):
                                 slot["id"] = tc["id"]
