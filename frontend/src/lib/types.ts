@@ -462,10 +462,45 @@ export interface AssistantAction {
   expires_in_s: number;
 }
 
+export interface RagSource {
+  chunk_id: number;
+  doc_id: number;
+  title: string;
+  section: string;
+  category: string;
+  score: number;
+  snippet?: string;
+  content?: string;
+  source_path?: string | null;
+}
+
+export interface KbDocument {
+  id: number;
+  slug: string;
+  title: string;
+  category: string;
+  category_label: string;
+  source_type: string;
+  source_path: string | null;
+  required_perm: string;
+  chunk_count: number;
+  updated_at: string | null;
+}
+
+export interface KbStats {
+  enabled: boolean;
+  documents: number;
+  chunks: number;
+  embedding_backend: string;
+  categories?: { id: string; label: string }[];
+}
+
 export interface AssistantReply {
   reply: string;
   trace: { tool: string; args: Record<string, unknown>; ok: boolean }[];
   actions: AssistantAction[];
+  sources?: RagSource[];
+  turn_id?: string | null;
   model: string;
   latency_ms: number;
 }
@@ -482,8 +517,9 @@ export type ChatStreamEvent =
   | { type: "delta"; text: string }
   | { type: "tool_start"; tool: string }
   | { type: "tool"; tool: string; args: Record<string, unknown>; ok: boolean }
+  | { type: "sources"; sources: RagSource[] }
   | { type: "action"; action: AssistantAction }
-  | { type: "done"; model: string; latency_ms: number }
+  | { type: "done"; model: string; latency_ms: number; turn_id?: string | null }
   | { type: "error"; message: string };
 
 export type ReportStreamEvent =

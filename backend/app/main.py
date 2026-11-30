@@ -32,6 +32,10 @@ def init_db() -> None:
         with SessionLocal() as db:
             seed_if_empty(db)
     cleanup_stale_on_startup()
+    if settings.rag_enabled and settings.rag_auto_index:
+        from app.rag import sync_knowledge_base
+
+        sync_knowledge_base()
 
 
 @asynccontextmanager

@@ -66,11 +66,24 @@ class Settings:
     hard_min_yellow_s: int = 3
     hard_min_all_red_s: int = 2
 
-    # LLM Supervisor & trợ lý vận hành — Groq (OpenAI-compatible API)
+    # LLM Supervisor & trợ lý vận hành — Groq / Google Gemini / Local (Ollama, vLLM, llama.cpp)
     groq_api_key: str = field(default_factory=lambda: _env("GROQ_API_KEY", ""))
+    gemini_api_key: str = field(default_factory=lambda: _env("GEMINI_API_KEY", ""))
     groq_base_url: str = field(default_factory=lambda: _env("GROQ_BASE_URL", "https://api.groq.com/openai/v1"))
     llm_model: str = field(default_factory=lambda: _env("STCS_LLM_MODEL", "openai/gpt-oss-120b"))
     llm_fast_model: str = field(default_factory=lambda: _env("STCS_LLM_FAST_MODEL", "openai/gpt-oss-20b"))
+    # Cấu hình tách riêng cho Chatbox Trợ lý (để trỏ vào model đã Fine-tune trên RTX 4050 / Ollama / vLLM)
+    assistant_base_url: str = field(default_factory=lambda: _env("STCS_ASSISTANT_BASE_URL", ""))
+    assistant_api_key: str = field(default_factory=lambda: _env("STCS_ASSISTANT_API_KEY", ""))
+    assistant_model: str = field(default_factory=lambda: _env("STCS_ASSISTANT_MODEL", ""))
+    # Cấu hình RAG & Embedding (mặc định dùng Hybrid FTS5 + Offline Vectorizer, hỗ trợ nâng cấp Ollama/ONNX)
+    rag_enabled: bool = field(default_factory=lambda: _env("STCS_RAG_ENABLED", "1") == "1")
+    rag_auto_index: bool = field(default_factory=lambda: _env("STCS_RAG_AUTO_INDEX", "1") == "1")
+    rag_top_k: int = field(default_factory=lambda: int(_env("STCS_RAG_TOP_K", "4")))
+    embedding_base_url: str = field(default_factory=lambda: _env("STCS_EMBEDDING_BASE_URL", ""))
+    embedding_api_key: str = field(default_factory=lambda: _env("STCS_EMBEDDING_API_KEY", ""))
+    embedding_model: str = field(default_factory=lambda: _env("STCS_EMBEDDING_MODEL", ""))
+    knowledge_dir: Path = field(default_factory=lambda: Path(_env("STCS_KNOWLEDGE_DIR", str(BASE_DIR / "knowledge"))))
     llm_mode: str = field(default_factory=lambda: _env("STCS_LLM_MODE", "ADVISORY"))  # OFF | ADVISORY | AUTONOMOUS
     llm_interval_s: float = field(default_factory=lambda: float(_env("STCS_LLM_INTERVAL_S", "60")))
     llm_timeout_s: float = field(default_factory=lambda: float(_env("STCS_LLM_TIMEOUT_S", "8")))

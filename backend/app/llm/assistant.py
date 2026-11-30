@@ -22,12 +22,13 @@ from app.core.deps import CurrentUser
 from app.core.events import bus
 from app.core.rbac import ROLE_LABELS, Perm, Role
 from app.db.session import session_scope
-from app.llm.client import LLMError, cap, chat, chat_stream
+from app.llm.client import LLMError, cap, chat, chat_stream, endpoint_info
 from app.llm.supervisor import STRATEGIES, decision_out, supervisor
 from app.models.alert import Alert, DeviceIncident
-from app.models.llm import LlmDecision
+from app.models.llm import AssistantTurn, LlmDecision
 from app.models.signal import SignalCommand, SignalCycle
 from app.models.traffic import TrafficStat
+from app.rag import CATEGORIES as KB_CATEGORIES, search_knowledge as rag_search
 
 MAX_ROUNDS = 5
 ACTION_TTL_S = 300
@@ -145,6 +146,40 @@ def t_signal_history(_: CurrentUser, intersection_id: int, limit: int = 10) -> A
             .order_by(SignalCommand.created_at.desc()).limit(min(int(limit), 30)).all()
         return [{"lúc": r.created_at.astimezone().strftime("%H:%M:%S %d/%m"), "lệnh": r.command, "nguồn": r.source,
                  "bởi": r.issued_by, "trạng_thái": r.status, "ghi_chú": r.message} for r in rows]
+
+
+def t_search_knowledge(user: CurrentUser, query: str, category: str = "ALL", top_k: int = 4) -> Any:
+    hits = rag_search(query, user=user, category=category, top_k=top_k)
+    if not hits:
+        return {
+            "kết_quả": [],
+            "ghi_chú": "Không tìm thấy đoạn tài liệu phù hợp trong Kho tri thức STCS. Không tự suy đoán quy định không có.",
+        }
+    return {
+        "kết_quả": [
+            {
+                "nguồn": h["title"],
+                "mục": h["section"],
+                "danh_mục": h["category"],
+                "độ_khớp": h["score"],
+                "nội_dung": cap(h["content"], 1400),
+            }
+            for h in hits
+        ],
+        "quy_tắc_trích_dẫn": "Chỉ dựa trên nội dung tài liệu trên và trích dẫn dạng [Nguồn: <tên nguồn>].",
+        "_raw_sources": [
+            {
+                "chunk_id": h["chunk_id"],
+                "doc_id": h["doc_id"],
+                "title": h["title"],
+                "section": h["section"],
+                "category": h["category"],
+                "score": h["score"],
+                "snippet": h["content"][:420],
+            }
+            for h in hits
+        ],
+    }
 
 
 # ---------------------------------------------------------------------------------------------- action tool
@@ -273,20 +308,46 @@ TOOLS: dict[str, tuple[tuple[Perm, ...], Callable, dict]] = {
     "get_signal_history": ((Perm.STATS_VIEW,), t_signal_history,
                            _fn("get_signal_history", "Lịch sử lệnh điều khiển đèn gần đây",
                                {**IID, "limit": {"type": "integer"}}, ["intersection_id"])),
+    "search_knowledge": ((Perm.ASSISTANT_USE,), t_search_knowledge,
+                         _fn("search_knowledge",
+                             "Tra cứu Kho tri thức STCS (RAG): quy trình vận hành chuẩn SOP (xử lý FAILSAFE, chớp vàng, "
+                             "mất camera/bộ điều khiển), cơ chế Webster & Safety Interlock (SCHEDULED, Min Green, Vàng/Toàn đỏ), "
+                             "quy chuẩn tín hiệu đèn QCVN 41, phân quyền RBAC, kiến trúc hệ thống và biên bản sự cố đã xử lý.",
+                             {"query": {"type": "string", "description": "câu truy vấn tiếng Việt hoặc thuật ngữ kỹ thuật"},
+                              "category": {"type": "string", "enum": ["ALL", *KB_CATEGORIES.keys()],
+                                           "description": "lọc danh mục tài liệu (mặc định ALL)"},
+                              "top_k": {"type": "integer", "description": "số đoạn tối đa (1–6)"}},
+                             ["query"])),
     "propose_action": ((Perm.SIGNAL_CONTROL, Perm.SIGNAL_MODE, Perm.LLM_SUPERVISE), t_propose_action,
                        _fn("propose_action",
                            "TẠO ĐỀ XUẤT thao tác điều khiển (không thực thi ngay; người dùng phải xác nhận). "
                            "SET_MODE{mode: AUTO|MANUAL|FIXED_TIME}, NEXT_PHASE{}, EXTEND_GREEN{seconds 5–30}, "
                            "SET_AXIS_PRIORITY{axis: NS|EW, weight 1.1–2.0, minutes 2–30}",
                            {**IID, "action": {"type": "string", "enum": list(ACTIONS)},
-                            "params": {"type": "object"},
+                            "params": {
+                                "type": "object",
+                                "description": "tham số chi tiết tuỳ theo action",
+                                "properties": {
+                                    "mode": {"type": "string", "enum": ["AUTO", "MANUAL", "FIXED_TIME"]},
+                                    "seconds": {"type": "number", "description": "số giây kéo dài xanh (5–30)"},
+                                    "axis": {"type": "string", "enum": ["NS", "EW"]},
+                                    "weight": {"type": "number", "description": "trọng số ưu tiên trục (1.1–2.0)"},
+                                    "minutes": {"type": "number", "description": "thời hạn ưu tiên (2–30 phút)"},
+                                },
+                            },
                             "reason": {"type": "string", "description": "lý do, dựa trên số liệu"}},
                            ["intersection_id", "action", "reason"])),
 }
 
 
 def tools_for(user: CurrentUser) -> list[dict]:
-    return [spec for perms, _, spec in TOOLS.values() if any(user.can(p) for p in perms)]
+    out: list[dict] = []
+    for name, (perms, _, spec) in TOOLS.items():
+        if name == "search_knowledge" and not settings.rag_enabled:
+            continue
+        if any(user.can(p) for p in perms):
+            out.append(spec)
+    return out
 
 
 def _system(user: CurrentUser, intersection_id: int | None) -> str:
@@ -300,6 +361,12 @@ def _system(user: CurrentUser, intersection_id: int | None) -> str:
     except ValueError:
         role_label = user.role
     can_act = any(user.can(p) for p in (Perm.SIGNAL_CONTROL, Perm.SIGNAL_MODE, Perm.LLM_SUPERVISE))
+    rag_hint = (
+        "Với câu hỏi về quy trình xử lý sự cố/FAILSAFE, ý nghĩa trạng thái đèn (SCHEDULED, ALL_RED, FLASHING_YELLOW), "
+        "công thức Webster, kiến trúc hệ thống, phân quyền RBAC hoặc quy chuẩn QCVN 41: hãy gọi `search_knowledge` để tra cứu "
+        "tài liệu chuẩn và ghi trích dẫn ngắn gọn dạng `[Nguồn: Tên tài liệu]`. "
+        if settings.rag_enabled else ""
+    )
     return (
         "Bạn là trợ lý vận hành của hệ thống điều khiển giao thông STCS (nút giao có camera AI, đèn thích ứng Webster, "
         "LLM Supervisor và bộ khoá an toàn). Trả lời bằng tiếng Việt, ngắn gọn, có số liệu cụ thể, dùng markdown đơn giản (tiêu đề, gạch đầu dòng, bảng, **đậm**); KHÔNG dùng LaTeX — viết công thức dạng chữ thường như c² = a² + b².\n"
@@ -309,12 +376,84 @@ def _system(user: CurrentUser, intersection_id: int | None) -> str:
            "học tập, lập trình, trò chuyện…) một cách đầy đủ và hữu ích như một trợ lý đa năng; với các câu đó không cần gọi tool. "
            if settings.assistant_open_topic else
            "Chỉ hỗ trợ các chủ đề liên quan giao thông và hệ thống STCS; câu hỏi ngoài lề thì lịch sự từ chối và gợi ý hỏi về giao thông. ")
-        + "Với số liệu giao thông: LUÔN gọi tool để lấy số liệu, không bịa số. "
+        + "Với số liệu giao thông thời gian thực hoặc thống kê: LUÔN gọi tool để lấy số liệu, không bịa số. "
+        + rag_hint
         + ("Khi người dùng muốn thay đổi điều khiển, gọi propose_action — lệnh chỉ chạy sau khi người dùng bấm Xác nhận; "
            "hãy nói rõ điều đó. Không bao giờ khẳng định lệnh đã được thực thi. "
            if can_act else "Người dùng này KHÔNG có quyền điều khiển đèn; nếu họ yêu cầu, giải thích lịch sự. ")
         + "Mọi lệnh đều đi qua bộ khoá an toàn (vàng ≥ 3s, toàn đỏ ≥ 2s, xanh tối thiểu) nên có thể bị xếp lịch hoặc từ chối."
     )
+
+
+def _merge_sources(existing: list[dict], incoming: list[dict]) -> list[dict]:
+    seen = {s.get("chunk_id") for s in existing}
+    added: list[dict] = []
+    for s in incoming:
+        cid = s.get("chunk_id")
+        if cid not in seen:
+            seen.add(cid)
+            existing.append(s)
+            added.append(s)
+    return added
+
+
+def _record_turn(
+    *,
+    user: CurrentUser,
+    intersection_id: int | None,
+    messages: list[dict],
+    reply_text: str,
+    trace: list[dict],
+    sources: list[dict],
+    actions: list[dict],
+    model: str,
+    latency_ms: float,
+) -> str | None:
+    user_msg = ""
+    for m in reversed(messages):
+        if m.get("role") == "user" and isinstance(m.get("content"), str):
+            user_msg = m["content"]
+            break
+    if not user_msg:
+        return None
+    uid = uuid.uuid4().hex[:16]
+    full_msgs = [*messages, {"role": "assistant", "content": reply_text}]
+    try:
+        with session_scope() as db:
+            db.add(
+                AssistantTurn(
+                    turn_uid=uid,
+                    username=user.username,
+                    role=user.role,
+                    intersection_id=intersection_id,
+                    model=model,
+                    user_message=user_msg,
+                    assistant_reply=reply_text,
+                    messages_json=full_msgs,
+                    tool_calls_json=trace,
+                    rag_sources_json=sources,
+                    actions_json=actions,
+                    latency_ms=round(latency_ms, 1),
+                )
+            )
+        return uid
+    except Exception:
+        return None
+
+
+def rate_turn(turn_uid: str, user: CurrentUser, rating: int | None, note: str | None = None) -> dict:
+    if rating not in (None, 1, -1):
+        raise ValueError("rating phải là 1 (hữu ích), -1 (chưa tốt) hoặc null")
+    with session_scope() as db:
+        row = db.query(AssistantTurn).filter(AssistantTurn.turn_uid == turn_uid).one_or_none()
+        if row is None:
+            raise KeyError("Không tìm thấy lượt hội thoại")
+        if row.username != user.username and not user.can(Perm.AUDIT_VIEW):
+            raise PermissionError("Chỉ người hỏi hoặc quản trị viên mới được đánh giá lượt chat này")
+        row.rating = rating
+        if note is not None:
+            row.feedback_note = note.strip()[:500] or None
+        return {"turn_id": row.turn_uid, "rating": row.rating, "feedback_note": row.feedback_note}
 
 
 async def run_chat(user: CurrentUser, history: list[dict], intersection_id: int | None) -> dict:
@@ -323,45 +462,56 @@ async def run_chat(user: CurrentUser, history: list[dict], intersection_id: int 
     allowed = {t["function"]["name"] for t in tools}
     trace: list[dict] = []
     actions: list[dict] = []
+    sources: list[dict] = []
     latency = 0.0
-    model = settings.llm_model
+    model = endpoint_info("assistant")["model"]
     for _ in range(MAX_ROUNDS):
-        reply = await chat(msgs, tools=tools, max_tokens=1200, temperature=0.3, timeout_s=30)
+        reply = await chat(msgs, tools=tools, max_tokens=1200, temperature=0.3, timeout_s=30, endpoint="assistant")
         latency += reply.latency_ms
         model = reply.model
         if not reply.tool_calls:
-            return {"reply": reply.content, "trace": trace, "actions": actions, "model": model,
-                    "latency_ms": round(latency)}
+            turn_id = _record_turn(
+                user=user, intersection_id=intersection_id, messages=msgs, reply_text=reply.content,
+                trace=trace, sources=sources, actions=actions, model=model, latency_ms=latency,
+            )
+            return {"reply": reply.content, "trace": trace, "actions": actions, "sources": sources,
+                    "turn_id": turn_id, "model": model, "latency_ms": round(latency)}
         msgs.append({"role": "assistant", "content": reply.content or "", "tool_calls": reply.tool_calls})
         for tc in reply.tool_calls:
-            name, args, result, ok, action = _exec_tool(user, allowed, tc)
+            name, args, result, ok, action, raw_src = _exec_tool(user, allowed, tc)
             if action:
                 actions.append(action)
+            if raw_src:
+                _merge_sources(sources, raw_src)
             trace.append({"tool": name, "args": args, "ok": ok})
             msgs.append({"role": "tool", "tool_call_id": tc.get("id"),
                          "content": cap(json.dumps(result, ensure_ascii=False, default=str), 6000)})
     raise LLMError("Trợ lý gọi tool quá nhiều vòng — hãy hỏi cụ thể hơn")
 
 
-def _exec_tool(user: CurrentUser, allowed: set[str], tc: dict) -> tuple[str, dict, Any, bool, dict | None]:
+def _exec_tool(user: CurrentUser, allowed: set[str], tc: dict) -> tuple[str, dict, Any, bool, dict | None, list[dict]]:
     name = tc.get("function", {}).get("name", "")
     try:
         args = json.loads(tc.get("function", {}).get("arguments") or "{}")
     except json.JSONDecodeError:
         args = {}
     action = None
+    raw_sources: list[dict] = []
     try:
         if name not in allowed:
             raise PermissionError(f"Tool {name} không được phép với vai trò {user.role}")
         result = TOOLS[name][1](user, **args)
         ok = True
+        if isinstance(result, dict) and "_raw_sources" in result:
+            result = dict(result)
+            raw_sources = result.pop("_raw_sources") or []
         if name == "propose_action":
             action = pending_out(_pending[result["đề_xuất_id"]])
     except TypeError as exc:
         result, ok = {"lỗi": f"Tham số không hợp lệ: {exc}"}, False
     except (ValueError, PermissionError, KeyError) as exc:
         result, ok = {"lỗi": str(exc)}, False
-    return name, args, result, ok, action
+    return name, args, result, ok, action, raw_sources
 
 
 def _history(user: CurrentUser, history: list[dict], intersection_id: int | None) -> list[dict]:
@@ -373,17 +523,21 @@ def _history(user: CurrentUser, history: list[dict], intersection_id: int | None
 
 
 async def run_chat_stream(user: CurrentUser, history: list[dict], intersection_id: int | None):
-    """Phiên bản streaming của run_chat: sinh sự kiện delta (từng mẩu chữ), tool, action, done, error."""
+    """Phiên bản streaming của run_chat: sinh sự kiện delta (từng mẩu chữ), tool, sources, action, done, error."""
     msgs = _history(user, history, intersection_id)
     tools = tools_for(user)
     allowed = {t["function"]["name"] for t in tools}
+    trace: list[dict] = []
+    actions: list[dict] = []
+    sources: list[dict] = []
     latency = 0.0
+    ep_model = endpoint_info("assistant")["model"]
     try:
         for _ in range(MAX_ROUNDS):
             calls: list[dict] = []
             content = ""
             meta: dict = {}
-            async for kind, data in chat_stream(msgs, tools=tools, temperature=0.3, timeout_s=60):
+            async for kind, data in chat_stream(msgs, tools=tools, temperature=0.3, timeout_s=60, endpoint="assistant"):
                 if kind == "delta":
                     yield {"type": "delta", "text": data}
                 elif kind == "tool_calls":
@@ -392,15 +546,26 @@ async def run_chat_stream(user: CurrentUser, history: list[dict], intersection_i
                     meta = data
                     content = data["content"]
             latency += meta.get("latency_ms", 0.0)
+            used_model = meta.get("model", ep_model)
             if not calls:
-                yield {"type": "done", "model": meta.get("model", settings.llm_model), "latency_ms": round(latency)}
+                turn_id = _record_turn(
+                    user=user, intersection_id=intersection_id, messages=msgs, reply_text=content,
+                    trace=trace, sources=sources, actions=actions, model=used_model, latency_ms=latency,
+                )
+                yield {"type": "done", "model": used_model, "latency_ms": round(latency), "turn_id": turn_id}
                 return
             msgs.append({"role": "assistant", "content": content, "tool_calls": calls})
             for tc in calls:
                 yield {"type": "tool_start", "tool": tc["function"]["name"]}
-                name, args, result, ok, action = _exec_tool(user, allowed, tc)
+                name, args, result, ok, action, raw_src = _exec_tool(user, allowed, tc)
+                trace.append({"tool": name, "args": args, "ok": ok})
                 yield {"type": "tool", "tool": name, "args": args, "ok": ok}
+                if raw_src:
+                    added = _merge_sources(sources, raw_src)
+                    if added:
+                        yield {"type": "sources", "sources": added}
                 if action:
+                    actions.append(action)
                     yield {"type": "action", "action": action}
                 msgs.append({"role": "tool", "tool_call_id": tc.get("id"),
                              "content": cap(json.dumps(result, ensure_ascii=False, default=str), 6000)})

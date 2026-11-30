@@ -1,0 +1,12 @@
+# Cài đặt trong môi trường ảo riêng (`python3 -m venv backend/.venv-train`) trên máy có GPU RTX 4050 (CUDA 12.x).
+# Giữ tách biệt khỏi `backend/requirements.txt` nhẹ của web server đang chạy.
+torch>=2.4.0
+transformers>=4.46.0
+datasets>=3.1.0
+accelerate>=1.1.0
+peft>=0.13.2
+bitsandbytes>=0.44.1
+sentencepiece>=0.2.0
+protobuf>=4.25.0
+# Tuỳ chọn tăng tốc ~2x và xuất thẳng GGUF q4_k_m trên RTX 4050:
+# pip install "unsloth[colab-new] @ git+https://github.com/unslothai/unsloth.git"

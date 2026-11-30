@@ -7,7 +7,9 @@
 
 # ===================== Python / Backend =====================
 backend/.venv/
+backend/.venv-train/
 .venv/
+.venv-train/
 venv/
 __pycache__/
 *.py[cod]
@@ -29,6 +31,9 @@ backend/data/
 *.pt
 *.onnx
 *.engine
+*.gguf
+*.safetensors
+backend/finetuning/assistant/artifacts/
 *.mp4
 *.avi
 *.mkv

@@ -1,0 +1,15 @@
+# Modelfile cho Ollama phục vụ Chatbox Trợ lý STCS trên RTX 4050 (~2.3 GB VRAM, hỗ trợ Tool-Calling gốc của Qwen2.5)
+#
+# Cách 1 — Dùng file GGUF đã xuất từ `train_qlora_rtx4050.py --export-gguf`:
+#   Sửa dòng FROM bên dưới trỏ tới đường dẫn file GGUF thực tế, ví dụ:
+#   FROM ./artifacts/stcs-qwen25-3b-lora/gguf/unsloth.Q4_K_M.gguf
+#
+# Cách 2 — Dùng trực tiếp base model Qwen2.5-3B-Instruct trên Ollama kèm ADAPTER LoRA:
+FROM qwen2.5:3b-instruct
+# ADAPTER ./artifacts/stcs-qwen25-3b-lora/final_lora_adapter
+
+PARAMETER temperature 0.2
+PARAMETER top_p 0.9
+PARAMETER num_ctx 4096
+PARAMETER stop "<|im_start|>"
+PARAMETER stop "<|im_end|>"

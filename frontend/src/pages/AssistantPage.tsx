@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import {
   ArrowDown,
+  BookOpen,
   Bot,
   Check,
   ChevronDown,
@@ -9,33 +10,44 @@ import {
   FileText,
   History,
   Loader2,
+  Plus,
   Printer,
+  RefreshCw,
+  Search,
   Send,
   Sparkles,
   Square,
   SquarePen,
+  ThumbsDown,
+  ThumbsUp,
+  Trash2,
   User2,
   Wrench,
   X,
 } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { LLM_STATUS } from "@/components/live/LlmSupervisorCard";
-import { Select } from "@/components/ui/Form";
+import { Input, Select, Textarea } from "@/components/ui/Form";
 import { Markdown } from "@/components/ui/Markdown";
+import { Modal } from "@/components/ui/Modal";
 import { Badge, Button, Empty, Pager, Panel, Segmented, Spinner, Tabs } from "@/components/ui/primitives";
 import { useAuth } from "@/context/AuthContext";
 import { useLive } from "@/context/LiveContext";
 import { useToast } from "@/context/ToastContext";
 import { api, qs, streamPost } from "@/lib/api";
 import { fmtDateTime } from "@/lib/format";
-import type { AssistantAction, ChatStreamEvent, LlmDecision, ReportStreamEvent } from "@/lib/types";
+import type { AssistantAction, ChatStreamEvent, KbDocument, KbStats, LlmDecision, RagSource, ReportStreamEvent } from "@/lib/types";
 import { useDevice } from "@/lib/useMedia";
 
 interface LlmInfo {
   provider: string;
   configured: boolean;
   model: string;
+  assistant_provider?: string;
+  assistant_configured?: boolean;
+  assistant_model?: string;
   interval_s: number;
+  rag?: KbStats;
 }
 
 const TOOL_LABEL: Record<string, string> = {
@@ -45,6 +57,7 @@ const TOOL_LABEL: Record<string, string> = {
   list_active_alerts: "Cảnh báo & sự cố",
   get_llm_decisions: "Quyết định LLM",
   get_signal_history: "Lịch sử lệnh đèn",
+  search_knowledge: "Tra cứu Kho tri thức (RAG)",
   propose_action: "Tạo đề xuất điều khiển",
 };
 
@@ -131,7 +144,10 @@ interface Msg {
   role: "user" | "assistant";
   content: string;
   tools?: ToolStep[];
+  sources?: RagSource[];
   actions?: (AssistantAction & { state?: "done" | "cancelled" | "failed"; result?: string })[];
+  turnId?: string | null;
+  rating?: 1 | -1 | null;
   meta?: string;
   error?: boolean;
   stopped?: boolean;
@@ -212,6 +228,103 @@ function ActionCard({ a, onDone }: { a: NonNullable<Msg["actions"]>[number]; onD
   );
 }
 
+function RagSources({ sources }: { sources?: RagSource[] }) {
+  const [openIdx, setOpenIdx] = useState<number | null>(null);
+  if (!sources?.length) return null;
+  return (
+    <div className="mt-2.5 rounded-ctl border border-line/70 bg-panel/25 p-2.5">
+      <div className="flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-wide text-ink-mute">
+        <BookOpen className="h-3.5 w-3.5 text-[#8B5CF6]" />
+        <span>Nguồn trích dẫn từ Kho tri thức ({sources.length})</span>
+      </div>
+      <div className="mt-1.5 space-y-1.5">
+        {sources.map((s, idx) => (
+          <div key={`${s.chunk_id}-${idx}`} className="rounded-ctl border border-line/50 bg-surface px-2.5 py-1.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setOpenIdx(openIdx === idx ? null : idx)}
+              className="flex w-full items-center justify-between gap-2 text-left"
+            >
+              <div className="min-w-0 flex-1">
+                <span className="font-semibold text-ink">{s.title}</span>
+                {s.section && <span className="ml-1.5 text-ink-mute">· {s.section}</span>}
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <span className="num rounded bg-panel px-1.5 py-0.5 text-2xs text-ink-mute">{Math.round(s.score * 100)}%</span>
+                <ChevronDown className={clsx("h-3.5 w-3.5 text-ink-mute transition-transform", openIdx === idx && "rotate-180")} />
+              </div>
+            </button>
+            {openIdx === idx && (s.snippet || s.content) && (
+              <p className="mt-1.5 whitespace-pre-wrap border-t border-line/40 pt-1.5 text-2xs text-ink-dim">
+                {s.snippet || s.content}
+              </p>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function RateButtons({
+  turnId,
+  rating,
+  onChange,
+}: {
+  turnId?: string | null;
+  rating?: 1 | -1 | null;
+  onChange: (next: 1 | -1 | null) => void;
+}) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  if (!turnId) return null;
+  async function sendRating(val: 1 | -1) {
+    if (busy) return;
+    const next = rating === val ? null : val;
+    setBusy(true);
+    try {
+      await api.post(`/llm/assistant/turns/${turnId}/feedback`, { rating: next });
+      onChange(next);
+      if (next === 1) toast("success", "Đã ghi nhận đánh giá tốt", "Mẫu hội thoại sẽ được ưu tiên khi xuất dữ liệu Fine-tune.");
+      else if (next === -1) toast("info", "Đã ghi nhận phản hồi", "Mẫu này được đánh dấu cần rà soát lại.");
+    } catch (e) {
+      toast("error", "Không gửi được đánh giá", (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="inline-flex items-center gap-0.5">
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => sendRating(1)}
+        title="Câu trả lời hữu ích (dùng cho tập Fine-tune)"
+        aria-label="Đánh giá tốt"
+        className={clsx(
+          "inline-flex h-7 items-center gap-1 rounded-ctl px-1.5 text-2xs transition-colors",
+          rating === 1 ? "bg-go/15 text-go-ink" : "text-ink-mute hover:bg-panel hover:text-ink",
+        )}
+      >
+        <ThumbsUp className="h-3.5 w-3.5" />
+      </button>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => sendRating(-1)}
+        title="Câu trả lời chưa chính xác"
+        aria-label="Đánh giá chưa tốt"
+        className={clsx(
+          "inline-flex h-7 items-center gap-1 rounded-ctl px-1.5 text-2xs transition-colors",
+          rating === -1 ? "bg-stop/15 text-stop-ink" : "text-ink-mute hover:bg-panel hover:text-ink",
+        )}
+      >
+        <ThumbsDown className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+}
+
 function CopyBtn({ text }: { text: string }) {
   const [ok, setOk] = useState(false);
   return (
@@ -276,11 +389,13 @@ function ChatTab({ info }: { info: LlmInfo | null }) {
     el.style.height = `${Math.min(el.scrollHeight, device === "phone" ? 120 : 200)}px`;
   }, [text, device]);
 
+  const chatReady = Boolean(info?.assistant_configured ?? info?.configured);
+
   const suggestions = [
     "Tình hình nút giao đang chọn thế nào? Hướng nào đông nhất?",
+    "Quy trình 5 bước khôi phục khi nút giao bị chốt FAILSAFE là gì?",
+    "Vì sao lệnh chuyển pha đèn lại báo trạng thái SCHEDULED?",
     "Thống kê lưu lượng 24 giờ qua theo hướng",
-    "Có cảnh báo hay sự cố thiết bị nào đang mở không?",
-    "LLM Supervisor đã quyết định gì gần đây và vì sao?",
     ...(can("llm:supervise") ? ["Ưu tiên trục Đông–Tây trong 10 phút vì đang ùn ứ"] : []),
   ];
 
@@ -291,7 +406,7 @@ function ChatTab({ info }: { info: LlmInfo | null }) {
     setMsgs(history);
     setText("");
     tw.reset();
-    setLive({ role: "assistant", content: "", tools: [], actions: [] });
+    setLive({ role: "assistant", content: "", tools: [], sources: [], actions: [] });
     setStreaming(true);
     scroll.toBottom();
     const ctrl = new AbortController();
@@ -312,8 +427,10 @@ function ChatTab({ info }: { info: LlmInfo | null }) {
               else tools.push({ tool: e.tool, ok: e.ok });
               return { ...m, tools };
             });
+          else if (e.type === "sources") setLive((m) => m && { ...m, sources: [...(m.sources ?? []), ...e.sources] });
           else if (e.type === "action") setLive((m) => m && { ...m, actions: [...(m.actions ?? []), e.action] });
-          else if (e.type === "done") setLive((m) => m && { ...m, meta: `${e.model} · ${(e.latency_ms / 1000).toFixed(1)}s` });
+          else if (e.type === "done")
+            setLive((m) => m && { ...m, turnId: e.turn_id ?? null, meta: `${e.model} · ${(e.latency_ms / 1000).toFixed(1)}s` });
           else if (e.type === "error") setLive((m) => m && { ...m, error: !tw.full.current, content: e.message, meta: `Lỗi: ${e.message}` });
         },
         ctrl.signal,
@@ -330,6 +447,8 @@ function ChatTab({ info }: { info: LlmInfo | null }) {
   const stop = () => abort.current?.abort();
   const settle = (mi: number, ai: number, state: "done" | "cancelled" | "failed", result: string) =>
     setMsgs((cur) => cur.map((m, i) => (i !== mi ? m : { ...m, actions: m.actions?.map((a, j) => (j === ai ? { ...a, state, result } : a)) })));
+  const setTurnRating = (mi: number, rating: 1 | -1 | null) =>
+    setMsgs((cur) => cur.map((m, i) => (i !== mi ? m : { ...m, rating })));
 
   const renderAssistant = (m: Msg, body: string, isLive: boolean, mi: number) => (
     <div className="flex gap-2.5 sm:gap-3">
@@ -347,14 +466,16 @@ function ChatTab({ info }: { info: LlmInfo | null }) {
           </div>
         ) : isLive ? (
           <div className="flex items-center gap-2 py-1 text-xs text-ink-mute">
-            {(m.tools?.length ?? 0) > 0 ? "Đang phân tích dữ liệu…" : "Đang suy nghĩ…"}
+            {(m.tools?.length ?? 0) > 0 ? "Đang tra cứu dữ liệu & tài liệu…" : "Đang suy nghĩ…"}
             <Caret />
           </div>
         ) : null}
+        <RagSources sources={m.sources} />
         {m.actions?.map((a, j) => <ActionCard key={a.id} a={a} onDone={(s, r) => !isLive && settle(mi, j, s, r)} />)}
         {!isLive && (m.meta || body) && (
-          <div className="mt-1 flex items-center gap-1">
+          <div className="mt-1 flex flex-wrap items-center gap-1">
             {body && !m.error && <CopyBtn text={body} />}
+            {body && !m.error && <RateButtons turnId={m.turnId} rating={m.rating} onChange={(r) => setTurnRating(mi, r)} />}
             {m.meta && <span className="num text-2xs text-ink-mute">{m.meta}</span>}
           </div>
         )}
@@ -382,16 +503,16 @@ function ChatTab({ info }: { info: LlmInfo | null }) {
             {msgs.length === 0 && !live && (
               <div className="py-4 text-center sm:py-8">
                 <Sparkles className="mx-auto h-8 w-8 text-[#8B5CF6]" />
-                <p className="mt-2 text-sm font-semibold text-ink">Hỏi về tình hình giao thông, thống kê, cảnh báo — hoặc yêu cầu thao tác điều khiển.</p>
+                <p className="mt-2 text-sm font-semibold text-ink">Hỏi số liệu giao thông, tra cứu SOP/Quy chuẩn (RAG) — hoặc yêu cầu điều khiển.</p>
                 <p className="mx-auto mt-1 max-w-lg text-xs text-ink-mute">
-                  Trợ lý tra cứu số liệu thật qua công cụ của hệ thống. Mọi thao tác điều khiển chỉ là <b>đề xuất</b> và cần bạn xác nhận.
+                  Trợ lý kết hợp số liệu thời gian thực và Kho tri thức vận hành. Mọi thao tác điều khiển chỉ là <b>đề xuất</b> và cần bạn xác nhận.
                 </p>
                 <div className="mt-4 grid gap-2 sm:grid-cols-2">
                   {suggestions.map((s) => (
                     <button
                       key={s}
                       onClick={() => send(s)}
-                      disabled={!info?.configured}
+                      disabled={!chatReady}
                       className="rounded-ctl border border-line/80 bg-panel/30 px-3 py-2.5 text-left text-xs text-ink-dim transition-colors hover:border-[#8B5CF6]/60 hover:text-ink disabled:opacity-50"
                     >
                       {s}
@@ -448,8 +569,8 @@ function ChatTab({ info }: { info: LlmInfo | null }) {
               rows={1}
               maxLength={4000}
               enterKeyHint="send"
-              placeholder={info?.configured ? (device === "phone" ? "Hỏi trợ lý…" : "Nhập câu hỏi (Enter để gửi, Shift+Enter xuống dòng)…") : "Trợ lý đang tắt — cần GROQ_API_KEY ở backend"}
-              disabled={!info?.configured}
+              placeholder={chatReady ? (device === "phone" ? "Hỏi trợ lý…" : "Nhập câu hỏi (Enter để gửi, Shift+Enter xuống dòng)…") : "Trợ lý đang tắt — cần GROQ_API_KEY hoặc STCS_ASSISTANT_BASE_URL"}
+              disabled={!chatReady}
               className="max-h-[200px] min-h-[36px] flex-1 resize-none bg-transparent py-2 text-[14px] text-ink outline-none placeholder:text-ink-mute md:text-[13px]"
               aria-label="Nội dung câu hỏi"
             />
@@ -460,7 +581,7 @@ function ChatTab({ info }: { info: LlmInfo | null }) {
             ) : (
               <button
                 type="submit"
-                disabled={!text.trim() || !info?.configured}
+                disabled={!text.trim() || !chatReady}
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#8B5CF6] text-white transition-all active:scale-95 disabled:bg-line disabled:text-ink-mute"
                 aria-label="Gửi"
                 title="Gửi"
@@ -763,8 +884,255 @@ function DecisionsTab() {
   );
 }
 
+// ------------------------------------------------------------------------------------------- Knowledge Base (RAG)
+function KnowledgeTab() {
+  const { can } = useAuth();
+  const toast = useToast();
+  const canManage = can("config:manage");
+  const [docs, setDocs] = useState<KbDocument[]>([]);
+  const [stats, setStats] = useState<KbStats | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [query, setQuery] = useState("");
+  const [cat, setCat] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [hits, setHits] = useState<RagSource[] | null>(null);
+  const [showAdd, setShowAdd] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [newCat, setNewCat] = useState("SOP");
+  const [newContent, setNewContent] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    api
+      .get<{ stats: KbStats; items: KbDocument[] }>("/llm/kb/documents")
+      .then((r) => {
+        setStats(r.stats);
+        setDocs(r.items);
+      })
+      .catch((e) => toast("error", "Không tải được Kho tri thức", (e as Error).message))
+      .finally(() => setLoading(false));
+  }, [toast]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function reindex() {
+    setSyncing(true);
+    try {
+      const r = await api.post<KbStats>("/llm/kb/reindex");
+      setStats(r);
+      toast("success", "Đã đồng bộ Kho tri thức", `${r.documents} tài liệu · ${r.chunks} đoạn văn bản`);
+      load();
+    } catch (e) {
+      toast("error", "Không đồng bộ được", (e as Error).message);
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  async function runSearch(e: React.FormEvent) {
+    e.preventDefault();
+    const q = query.trim();
+    if (!q) return;
+    setSearching(true);
+    try {
+      const r = await api.post<{ items: RagSource[] }>("/llm/kb/search", { query: q, category: cat || null, top_k: 5 });
+      setHits(r.items);
+    } catch (err) {
+      toast("error", "Lỗi tra cứu RAG", (err as Error).message);
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  async function createDoc(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newTitle.trim() || newContent.trim().length < 20) return;
+    setSaving(true);
+    try {
+      await api.post("/llm/kb/documents", { title: newTitle.trim(), category: newCat, content: newContent.trim() });
+      toast("success", "Đã thêm tài liệu vào Kho tri thức");
+      setShowAdd(false);
+      setNewTitle("");
+      setNewContent("");
+      load();
+    } catch (err) {
+      toast("error", "Không lưu được tài liệu", (err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removeDoc(doc: KbDocument) {
+    try {
+      await api.del(`/llm/kb/documents/${doc.id}`);
+      toast("success", "Đã xoá tài liệu", doc.title);
+      load();
+    } catch (err) {
+      toast("error", "Không xoá được", (err as Error).message);
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      <Panel
+        title="Tra cứu thử Hybrid RAG (FTS5 + Vector + Reranker)"
+        icon={<Search className="h-4 w-4 text-[#8B5CF6]" />}
+        actions={
+          stats && (
+            <span className="num text-2xs text-ink-mute">
+              {stats.documents} tài liệu · {stats.chunks} đoạn · {stats.embedding_backend}
+            </span>
+          )
+        }
+      >
+        <form onSubmit={runSearch} className="flex flex-col gap-2 sm:flex-row">
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Nhập câu hỏi kiểm thử RAG (vd: quy trình khôi phục FAILSAFE, vì sao lệnh bị SCHEDULED, QCVN 41 đèn vàng)…"
+            className="flex-1"
+          />
+          <Select value={cat} onChange={(e) => setCat(e.target.value)} className="sm:w-52">
+            <option value="">Mọi danh mục</option>
+            {(stats?.categories ?? []).map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label}
+              </option>
+            ))}
+          </Select>
+          <Button type="submit" variant="primary" icon={<Search className="h-3.5 w-3.5" />} loading={searching} disabled={!query.trim()}>
+            Tìm đoạn khớp
+          </Button>
+        </form>
+        {hits && (
+          <div className="mt-3 space-y-2">
+            {hits.length === 0 ? (
+              <p className="text-xs text-ink-mute">Không có đoạn nào vượt ngưỡng tương đồng tối thiểu.</p>
+            ) : (
+              hits.map((h) => (
+                <div key={h.chunk_id} className="rounded-ctl border border-line/70 bg-panel/20 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-semibold text-ink">
+                      {h.title} <span className="font-normal text-ink-mute">· {h.section}</span>
+                    </div>
+                    <Badge color="#8B5CF6">{Math.round(h.score * 100)}% khớp</Badge>
+                  </div>
+                  <p className="mt-1.5 whitespace-pre-wrap text-xs text-ink-dim">{h.content}</p>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </Panel>
+
+      <Panel
+        title="Danh mục tài liệu trong Kho tri thức"
+        icon={<BookOpen className="h-4 w-4 text-[#8B5CF6]" />}
+        actions={
+          canManage && (
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="secondary" icon={<RefreshCw className="h-3.5 w-3.5" />} loading={syncing} onClick={reindex}>
+                Đồng bộ lại
+              </Button>
+              <Button size="sm" variant="primary" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setShowAdd(true)}>
+                Thêm SOP
+              </Button>
+            </div>
+          )
+        }
+        bodyClassName="p-0"
+      >
+        {loading ? (
+          <Spinner />
+        ) : docs.length === 0 ? (
+          <Empty title="Kho tri thức đang trống" hint="Bấm Đồng bộ lại để nạp tài liệu hệ thống và SOP." />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-line text-left text-2xs uppercase tracking-wider text-ink-mute">
+                  <th className="px-3 py-2 font-semibold">Tiêu đề tài liệu</th>
+                  <th className="px-3 py-2 font-semibold">Danh mục</th>
+                  <th className="px-3 py-2 font-semibold max-md:hidden">Nguồn</th>
+                  <th className="px-3 py-2 font-semibold">Số đoạn</th>
+                  {canManage && <th className="px-3 py-2" />}
+                </tr>
+              </thead>
+              <tbody>
+                {docs.map((d) => (
+                  <tr key={d.id} className="border-b border-line/40">
+                    <td className="px-3 py-2 font-medium text-ink">{d.title}</td>
+                    <td className="px-3 py-2 text-ink-dim">{d.category_label}</td>
+                    <td className="num px-3 py-2 text-ink-mute max-md:hidden">{d.source_path ?? d.source_type}</td>
+                    <td className="num px-3 py-2 text-ink">{d.chunk_count}</td>
+                    {canManage && (
+                      <td className="px-3 py-2 text-right">
+                        {d.source_type === "CUSTOM" && (
+                          <button
+                            type="button"
+                            onClick={() => removeDoc(d)}
+                            className="inline-flex items-center rounded p-1 text-ink-mute hover:bg-stop/10 hover:text-stop-ink"
+                            title="Xoá tài liệu tuỳ chỉnh"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+
+      <Modal open={showAdd} onClose={() => setShowAdd(false)} title="Thêm tài liệu SOP / Quy định vào Kho tri thức RAG">
+        <form onSubmit={createDoc} className="space-y-3">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-ink">Tiêu đề tài liệu</label>
+            <Input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Vd: SOP xử lý ngập úng tại nút giao Nguyễn Trãi" required />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-ink">Danh mục</label>
+            <Select value={newCat} onChange={(e) => setNewCat(e.target.value)}>
+              {(stats?.categories ?? [{ id: "SOP", label: "Quy trình vận hành chuẩn (SOP)" }]).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-ink">Nội dung Markdown (dùng #, ## để phân mục)</label>
+            <Textarea
+              rows={8}
+              value={newContent}
+              onChange={(e) => setNewContent(e.target.value)}
+              placeholder={"# Mục đích\nMô tả ngắn gọn...\n\n## Các bước thực hiện\n1. Kiểm tra camera...\n2. Chuyển chế độ..."}
+              required
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="ghost" onClick={() => setShowAdd(false)}>
+              Huỷ
+            </Button>
+            <Button type="submit" variant="primary" loading={saving} disabled={!newTitle.trim() || newContent.trim().length < 20}>
+              Lưu & Đánh chỉ mục
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------------------------------- Page
-type Tab = "chat" | "report" | "decisions";
+type Tab = "chat" | "kb" | "report" | "decisions";
 
 export default function AssistantPage() {
   const { can } = useAuth();
@@ -777,9 +1145,14 @@ export default function AssistantPage() {
 
   const tabs: { id: Tab; label: string; icon: JSX.Element }[] = [
     { id: "chat", label: "Trợ lý", icon: <Bot className="h-3.5 w-3.5" /> },
+    { id: "kb", label: "Kho tri thức", icon: <BookOpen className="h-3.5 w-3.5" /> },
     ...(can("report:ai") ? [{ id: "report" as Tab, label: "Báo cáo", icon: <FileText className="h-3.5 w-3.5" /> }] : []),
     ...(can("stats:view") ? [{ id: "decisions" as Tab, label: "Nhật ký LLM", icon: <History className="h-3.5 w-3.5" /> }] : []),
   ];
+
+  const badgeProvider = tab === "chat" ? (info?.assistant_provider ?? info?.provider) : info?.provider;
+  const badgeModel = tab === "chat" ? (info?.assistant_model ?? info?.model) : info?.model;
+  const badgeReady = tab === "chat" ? (info?.assistant_configured ?? info?.configured) : info?.configured;
 
   return (
     <div className="space-y-2.5 md:space-y-3">
@@ -787,11 +1160,16 @@ export default function AssistantPage() {
         <Tabs tabs={tabs} value={tab} onChange={setTab} className="min-w-0 flex-1" />
         {info && (
           <div className="hidden shrink-0 md:block">
-            {info.configured ? <Badge color="#8B5CF6">{info.provider} · {info.model}</Badge> : <Badge color="#EF4444">LLM chưa cấu hình (GROQ_API_KEY)</Badge>}
+            {badgeReady ? (
+              <Badge color="#8B5CF6">{badgeProvider} · {badgeModel}</Badge>
+            ) : (
+              <Badge color="#EF4444">LLM chưa cấu hình (GROQ_API_KEY / Ollama)</Badge>
+            )}
           </div>
         )}
       </div>
       {tab === "chat" && <ChatTab info={info} />}
+      {tab === "kb" && <KnowledgeTab />}
       {tab === "report" && <ReportTab info={info} />}
       {tab === "decisions" && <DecisionsTab />}
     </div>
