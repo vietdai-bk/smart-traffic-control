@@ -72,18 +72,9 @@ def _tod(local: datetime) -> float:
     return TOD_PROFILE[i] * (1 - f) + TOD_PROFILE[(i + 1) % 24] * f
 
 
-def ensure_default_users(db: Session) -> None:
-    """Bổ sung tài khoản mẫu mới (vd. vai trò VIEWER) cho CSDL đã seed từ phiên bản trước."""
-    for username, pw, full, role, email, active in USERS:
-        if db.query(User).filter(User.username == username).first() is None:
-            db.add(User(username=username, full_name=full, role=role.value, email=email,
-                        password_hash=hash_password(pw), is_active=active))
-    db.commit()
-
-
 def seed_if_empty(db: Session) -> bool:
+    # Không tự tạo lại tài khoản mẫu trên CSDL đã có dữ liệu: tài khoản đã bị Quản trị viên xoá phải mất hẳn
     if db.query(User).count() > 0:
-        ensure_default_users(db)
         return False
     log.info("Khởi tạo dữ liệu mẫu…")
     rng = random.Random(2024)
