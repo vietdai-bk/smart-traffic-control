@@ -128,8 +128,12 @@ def test_assistant_action_needs_confirmation(client, fake_llm):
     assert manager.get(1).fsm.mode.value == "AUTO"  # chưa thực thi
     aid = body["actions"][0]["id"]
     mgr = _auth(client, "manager", "manager123")
-    assert client.post(f"/api/llm/assistant/actions/{aid}/confirm", headers=mgr).status_code == 403
-    c = client.post(f"/api/llm/assistant/actions/{aid}/confirm", headers=h)
+    ok_body = {"confirm": True, "reason": "Kiểm thử chuyển chế độ"}
+    assert client.post(f"/api/llm/assistant/actions/{aid}/confirm", headers=h, json={}).status_code == 428
+    assert client.post(f"/api/llm/assistant/actions/{aid}/confirm", headers=h,
+                       json={"confirm": True, "reason": ""}).status_code == 422
+    assert client.post(f"/api/llm/assistant/actions/{aid}/confirm", headers=mgr, json=ok_body).status_code == 403
+    c = client.post(f"/api/llm/assistant/actions/{aid}/confirm", headers=h, json=ok_body)
     assert c.status_code == 200 and c.json()["ok"], c.text
     assert manager.get(1).fsm.mode.value == "FIXED_TIME"
 

@@ -202,7 +202,7 @@ def pending_out(a: dict) -> dict:
     return {**a, "expires_in_s": max(0, round(a["created_at"] + ACTION_TTL_S - time.time()))}
 
 
-def confirm_action(aid: str, user: CurrentUser) -> dict:
+def confirm_action(aid: str, user: CurrentUser, operator_reason: str) -> dict:
     a = _pending.get(aid)
     if a is None or time.time() - a["created_at"] > ACTION_TTL_S:
         _pending.pop(aid, None)
@@ -214,7 +214,8 @@ def confirm_action(aid: str, user: CurrentUser) -> dict:
         raise PermissionError(f"Thiếu quyền {perm.value}")
     _pending.pop(aid, None)
     rt = _rt(a["intersection_id"])
-    reason = f"[Trợ lý LLM] {a['reason']}"
+    # Lý do ghi nhật ký là của người xác nhận; đề xuất của LLM giữ lại để truy vết
+    reason = f"{operator_reason} [qua Trợ lý LLM — đề xuất: {a['reason']}]"
     act, p = a["action"], a["params"]
     if act == "SET_MODE":
         res = rt.set_mode(p["mode"], user.username, reason)
@@ -227,14 +228,14 @@ def confirm_action(aid: str, user: CurrentUser) -> dict:
         ok, msg = res.ok, res.message
     else:
         try:
-            r = supervisor.set_priority(rt, p["axis"], p["weight"], p["minutes"], a["reason"] or a["summary"],
+            r = supervisor.set_priority(rt, p["axis"], p["weight"], p["minutes"], operator_reason,
                                         f"ASSISTANT:{user.username}")
             ok, msg = True, f"Đã áp dụng {STRATEGIES[r['strategy']]} (B–N ×{r['weight_ns']}, Đ–T ×{r['weight_ew']})"
         except ValueError as exc:
             ok, msg = False, str(exc)
     audit(None, "SIGNAL_CONTROL", f"ASSISTANT_{act}", f"{rt.cfg.name}: {a['summary']} — {msg}",
           username=user.username, role=user.role, target=rt.cfg.code,
-          details={"params": p, "reason": a["reason"], "via": "llm-assistant"},
+          details={"params": p, "reason": operator_reason, "llm_reason": a["reason"], "via": "llm-assistant"},
           result="SUCCESS" if ok else "FAILURE", intersection_id=rt.id)
     bus.publish({"type": "command", "data": {"kind": act, "username": user.username,
                                               "status": "EXECUTED" if ok else "REJECTED", "message": msg}}, rt.id)

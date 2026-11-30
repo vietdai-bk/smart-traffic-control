@@ -155,10 +155,20 @@ async def assistant_chat(body: ChatIn, cur: CurrentUser = Depends(require(Perm.A
         raise HTTPException(502, str(exc)) from exc
 
 
+class ConfirmIn(BaseModel):
+    confirm: bool = False
+    reason: str = Field("", max_length=500)
+
+
 @router.post("/assistant/actions/{aid}/confirm")
-def confirm(aid: str, cur: CurrentUser = Depends(require(Perm.ASSISTANT_USE))):
+def confirm(aid: str, body: ConfirmIn, cur: CurrentUser = Depends(require(Perm.ASSISTANT_USE))):
+    # Cùng chuẩn với các API điều khiển khác: bắt buộc xác nhận an toàn + lý do của NGƯỜI thao tác
+    if not body.confirm:
+        raise HTTPException(428, "Thao tác điều khiển cần xác nhận an toàn (confirm=true)")
+    if len(body.reason.strip()) < 3:
+        raise HTTPException(422, "Cần nhập lý do thao tác (tối thiểu 3 ký tự)")
     try:
-        return assistant.confirm_action(aid, cur)
+        return assistant.confirm_action(aid, cur, body.reason.strip())
     except PermissionError as exc:
         raise HTTPException(403, str(exc)) from exc
     except ValueError as exc:
