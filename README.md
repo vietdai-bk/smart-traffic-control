@@ -184,9 +184,10 @@ Vào *Nút giao & Cấu hình → Camera*, đổi nguồn sang `RTSP` / `HTTP` /
 | `STCS_CORS_ORIGINS` | `http://localhost:5173,…` | Origin được phép |
 | `STCS_SEED` | `1` | Seed dữ liệu mẫu khi CSDL trống |
 | `STCS_RESET_DB` | `0` | `1` = xoá và tạo lại CSDL khi khởi động |
+| `GEMINI_API_KEY` | (trống) | Khoá Google AI Studio; có khoá thì dùng Gemini (`gemini-3.5-flash-lite`) thay Groq |
 | `GROQ_API_KEY` | (trống) | Khoá Groq; trống = tắt mọi tính năng LLM |
 | `GROQ_BASE_URL` | `https://api.groq.com/openai/v1` | Endpoint OpenAI-compatible |
-| `STCS_LLM_MODEL` | `qwen/qwen3.8-27b` | Model cho Supervisor, trợ lý, báo cáo |
+| `STCS_LLM_MODEL` | `gemini-3.5-flash-lite` nếu có `GEMINI_API_KEY`, không thì `qwen/qwen3.8-27b` | Model cho Supervisor, trợ lý, báo cáo |
 | `STCS_LLM_MODE` | `ADVISORY` | Chế độ Supervisor khi khởi động: `OFF` / `ADVISORY` / `AUTONOMOUS` |
 | `STCS_LLM_INTERVAL_S` | `60` | Chu kỳ phân tích định kỳ (giây) |
 | `STCS_LLM_TIMEOUT_S` | `8` | Timeout mỗi lần gọi Supervisor |

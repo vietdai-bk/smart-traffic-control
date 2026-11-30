@@ -28,6 +28,9 @@ services:
       # Chuỗi Session pooler của Supabase (postgresql://...:5432/postgres) — dữ liệu không mất khi dịch vụ khởi động lại
       - key: STCS_DATABASE_URL
         sync: false
+      # Google AI Studio — có khoá này thì dùng Gemini (gemini-3.5-flash-lite), bỏ trống thì dùng Groq
+      - key: GEMINI_API_KEY
+        sync: false
       - key: GROQ_API_KEY
         sync: false
       - key: STCS_LLM_MODE

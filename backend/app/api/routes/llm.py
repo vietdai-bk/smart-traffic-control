@@ -35,7 +35,7 @@ def _rt(iid: int):
 @router.get("/info")
 def info(_: CurrentUser = Depends(get_current_user)):
     return {
-        "provider": "Groq",
+        "provider": "Google AI Studio" if "generativelanguage" in settings.groq_base_url else "Groq",
         "configured": is_configured(),
         "model": settings.llm_model,
         "interval_s": settings.llm_interval_s,
@@ -71,7 +71,7 @@ def set_supervisor_mode(iid: int, body: SupervisorModeIn, request: Request, db: 
 async def run_now(iid: int, cur: CurrentUser = Depends(require(Perm.LLM_SUPERVISE))):
     rt = _rt(iid)
     if not is_configured():
-        raise HTTPException(503, "Chưa cấu hình GROQ_API_KEY")
+        raise HTTPException(503, "Chưa cấu hình GEMINI_API_KEY")
     if rt.fsm.mode.value != "AUTO":
         raise HTTPException(409, f"Nút giao đang {rt.fsm.mode.value} — LLM Supervisor chỉ hoạt động ở chế độ AUTO")
     if rt.llm.pending:
@@ -148,7 +148,7 @@ class ChatIn(BaseModel):
 @router.post("/assistant/chat")
 async def assistant_chat(body: ChatIn, cur: CurrentUser = Depends(require(Perm.ASSISTANT_USE))):
     if not is_configured():
-        raise HTTPException(503, "Chưa cấu hình GROQ_API_KEY — trợ lý LLM đang tắt")
+        raise HTTPException(503, "Chưa cấu hình GEMINI_API_KEY — trợ lý LLM đang tắt")
     try:
         return await assistant.run_chat(cur, [m.model_dump() for m in body.messages], body.intersection_id)
     except LLMError as exc:
@@ -189,7 +189,7 @@ class ReportIn(BaseModel):
 @router.post("/report")
 async def report(body: ReportIn, cur: CurrentUser = Depends(require(Perm.REPORT_AI))):
     if not is_configured():
-        raise HTTPException(503, "Chưa cấu hình GROQ_API_KEY — báo cáo AI đang tắt")
+        raise HTTPException(503, "Chưa cấu hình GEMINI_API_KEY — báo cáo AI đang tắt")
     try:
         return await assistant.make_report(body.intersection_id, body.hours, cur)
     except ValueError as exc:
@@ -211,12 +211,12 @@ def _sse(gen):
 @router.post("/assistant/chat/stream")
 async def assistant_chat_stream(body: ChatIn, cur: CurrentUser = Depends(require(Perm.ASSISTANT_USE))):
     if not is_configured():
-        raise HTTPException(503, "Chưa cấu hình GROQ_API_KEY — trợ lý LLM đang tắt")
+        raise HTTPException(503, "Chưa cấu hình GEMINI_API_KEY — trợ lý LLM đang tắt")
     return _sse(assistant.run_chat_stream(cur, [m.model_dump() for m in body.messages], body.intersection_id))
 
 
 @router.post("/report/stream")
 async def report_stream(body: ReportIn, cur: CurrentUser = Depends(require(Perm.REPORT_AI))):
     if not is_configured():
-        raise HTTPException(503, "Chưa cấu hình GROQ_API_KEY — báo cáo AI đang tắt")
+        raise HTTPException(503, "Chưa cấu hình GEMINI_API_KEY — báo cáo AI đang tắt")
     return _sse(assistant.make_report_stream(body.intersection_id, body.hours, cur))

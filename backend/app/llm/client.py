@@ -54,6 +54,13 @@ def _reasoning_effort(model: str) -> str:
     return "none" if model.startswith("qwen/qwen3") else "low"
 
 
+def _error_message(data: Any, fallback: str) -> str:
+    """Groq trả {"error": {...}}, Gemini trả [{"error": {...}}]."""
+    if isinstance(data, list) and data:
+        data = data[0]
+    return data.get("error", {}).get("message", fallback) if isinstance(data, dict) else fallback
+
+
 def is_configured() -> bool:
     return bool(settings.groq_api_key)
 
@@ -69,7 +76,7 @@ async def chat(
     timeout_s: float | None = None,
 ) -> LLMReply:
     if not is_configured():
-        raise LLMError("Chưa cấu hình GROQ_API_KEY — LLM đang tắt")
+        raise LLMError("Chưa cấu hình GEMINI_API_KEY — LLM đang tắt")
     body: dict[str, Any] = {
         "model": model or settings.llm_model,
         "messages": messages,
@@ -99,19 +106,19 @@ async def chat(
     except httpx.TimeoutException as exc:
         raise LLMError(f"LLM quá thời gian chờ ({timeout_s or settings.llm_timeout_s:.0f}s)") from exc
     except httpx.HTTPError as exc:
-        raise LLMError(f"Không kết nối được Groq: {exc}") from exc
+        raise LLMError(f"Không kết nối được LLM: {exc}") from exc
     latency = (time.perf_counter() - t0) * 1000.0
     if res.status_code != 200:
         try:
-            msg = res.json().get("error", {}).get("message", res.text)
+            msg = _error_message(res.json(), res.text)
         except ValueError:
             msg = res.text
-        raise LLMError(f"Groq HTTP {res.status_code}: {msg[:300]}")
+        raise LLMError(f"LLM HTTP {res.status_code}: {msg[:300]}")
     data = res.json()
     try:
         msg = data["choices"][0]["message"]
     except (KeyError, IndexError) as exc:
-        raise LLMError("Phản hồi Groq thiếu choices") from exc
+        raise LLMError("Phản hồi LLM thiếu choices") from exc
     return LLMReply(
         content=msg.get("content") or "",
         tool_calls=msg.get("tool_calls") or [],
@@ -136,7 +143,7 @@ async def chat_stream(
         ("done", {"model", "latency_ms", "content"})
     """
     if not is_configured():
-        raise LLMError("Chưa cấu hình GROQ_API_KEY — LLM đang tắt")
+        raise LLMError("Chưa cấu hình GEMINI_API_KEY — LLM đang tắt")
     body: dict[str, Any] = {"model": model or settings.llm_model, "messages": messages,
                             "temperature": temperature, "max_tokens": max_tokens, "stream": True}
     if tools:
@@ -159,10 +166,10 @@ async def chat_stream(
                 if res.status_code != 200:
                     raw = (await res.aread()).decode("utf-8", "replace")
                     try:
-                        msg = json.loads(raw).get("error", {}).get("message", raw)
+                        msg = _error_message(json.loads(raw), raw)
                     except ValueError:
                         msg = raw
-                    raise LLMError(f"Groq HTTP {res.status_code}: {msg[:300]}")
+                    raise LLMError(f"LLM HTTP {res.status_code}: {msg[:300]}")
                 async for line in res.aiter_lines():
                     if not line.startswith("data:"):
                         continue
@@ -186,13 +193,15 @@ async def chat_stream(
                                                     {"id": None, "type": "function", "function": {"name": "", "arguments": ""}})
                             if tc.get("id"):
                                 slot["id"] = tc["id"]
+                            if tc.get("extra_content"):  # Gemini: thought_signature phải gửi lại ở lượt sau
+                                slot["extra_content"] = tc["extra_content"]
                             fn = tc.get("function") or {}
                             slot["function"]["name"] += fn.get("name") or ""
                             slot["function"]["arguments"] += fn.get("arguments") or ""
     except httpx.TimeoutException as exc:
         raise LLMError(f"LLM quá thời gian chờ ({timeout_s:.0f}s)") from exc
     except httpx.HTTPError as exc:
-        raise LLMError(f"Không kết nối được Groq: {exc}") from exc
+        raise LLMError(f"Không kết nối được LLM: {exc}") from exc
     if calls:
         yield "tool_calls", [calls[i] for i in sorted(calls)]
     yield "done", {"model": used_model, "latency_ms": (time.perf_counter() - t0) * 1000.0, "content": "".join(content)}

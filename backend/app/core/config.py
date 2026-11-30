@@ -32,6 +32,9 @@ def _env(name: str, default: str) -> str:
 
 _log = logging.getLogger("stcs.config")
 
+_GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+_GEMINI_MODEL = "gemini-3.5-flash-lite"
+
 # Các giá trị mẫu từng nằm công khai trong repo — coi như không có secret
 _KNOWN_WEAK_SECRETS = frozenset({
     "stcs-dev-secret-change-me-in-production",
@@ -125,11 +128,12 @@ class Settings:
     hard_min_yellow_s: int = 3
     hard_min_all_red_s: int = 2
 
-    # LLM Supervisor & trợ lý vận hành — Groq (OpenAI-compatible API)
-    groq_api_key: str = field(default_factory=lambda: _env("GROQ_API_KEY", ""))
-    groq_base_url: str = field(default_factory=lambda: _env("GROQ_BASE_URL", "https://api.groq.com/openai/v1"))
-    llm_model: str = field(default_factory=lambda: _env("STCS_LLM_MODEL", "qwen/qwen3.8-27b"))
-    llm_fast_model: str = field(default_factory=lambda: _env("STCS_LLM_FAST_MODEL", "qwen/qwen3.8-27b"))
+    # LLM Supervisor & trợ lý vận hành — API tương thích OpenAI: Google AI Studio (GEMINI_API_KEY) hoặc Groq
+    groq_api_key: str = field(default_factory=lambda: _env("GEMINI_API_KEY", "") or _env("GROQ_API_KEY", ""))
+    groq_base_url: str = field(default_factory=lambda: _env(
+        "GROQ_BASE_URL", _GEMINI_URL if _env("GEMINI_API_KEY", "") else "https://api.groq.com/openai/v1"))
+    llm_model: str = field(default_factory=lambda: _env(
+        "STCS_LLM_MODEL", _GEMINI_MODEL if _env("GEMINI_API_KEY", "") else "qwen/qwen3.8-27b"))
     llm_mode: str = field(default_factory=lambda: _env("STCS_LLM_MODE", "ADVISORY"))  # OFF | ADVISORY | AUTONOMOUS
     llm_interval_s: float = field(default_factory=lambda: float(_env("STCS_LLM_INTERVAL_S", "60")))
     llm_timeout_s: float = field(default_factory=lambda: float(_env("STCS_LLM_TIMEOUT_S", "8")))
