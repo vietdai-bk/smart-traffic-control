@@ -8,7 +8,7 @@ COPY frontend/ ./
 RUN npm run build
 
 FROM python:3.11-slim
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 TZ=Asia/Ho_Chi_Minh \
     STCS_FRONTEND_DIST=/app/static \
     STCS_DATABASE_URL=sqlite:////data/stcs.db \
     STCS_JWT_SECRET_FILE=/data/.jwt_secret \
