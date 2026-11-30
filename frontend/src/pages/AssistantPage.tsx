@@ -440,7 +440,8 @@ function ChatTab({ info }: { info: LlmInfo | null }) {
     try {
       await streamPost<ChatStreamEvent>(
         "/llm/assistant/chat/stream",
-        { messages: history.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content })), intersection_id: selectedId },
+        // Backend chỉ dùng 12 tin cuối (và nhận tối đa 40) — gửi cả hội thoại dài sẽ bị từ chối
+        { messages: history.filter((m) => !m.error).slice(-12).map((m) => ({ role: m.role, content: m.content })), intersection_id: selectedId },
         (e) => {
           if (e.type === "delta") tw.push(e.text);
           else if (e.type === "tool_start") setLive((m) => m && { ...m, tools: [...(m.tools ?? []), { tool: e.tool }] });
