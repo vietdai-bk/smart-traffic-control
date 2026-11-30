@@ -49,6 +49,11 @@ def _is_reasoning(model: str) -> bool:
     return model.startswith(("openai/gpt-oss", "qwen/qwen3"))
 
 
+def _reasoning_effort(model: str) -> str:
+    # qwen3 trên Groq chỉ có "none"/"default"; tắt suy luận giảm ~8 lần token đầu ra (gói Free: 1000 token ra/phút)
+    return "none" if model.startswith("qwen/qwen3") else "low"
+
+
 def is_configured() -> bool:
     return bool(settings.groq_api_key)
 
@@ -78,8 +83,9 @@ async def chat(
         body["response_format"] = {"type": "json_object"}
     if _is_reasoning(body["model"]):
         # Model suy luận (gpt-oss, qwen3): giảm độ suy luận để nhanh hơn và chừa đủ token cho phần trả lời
-        body["reasoning_effort"] = "low"
-        body["max_tokens"] = max(max_tokens, 1200)
+        body["reasoning_effort"] = _reasoning_effort(body["model"])
+        # qwen gói Free: 1000 token ra/phút, Groq từ chối max_tokens vượt mức; gpt-oss cần chỗ cho phần suy luận
+        body["max_tokens"] = min(max_tokens, 800) if body["reasoning_effort"] == "none" else max(max_tokens, 1200)
     if settings.llm_unlimited:
         body.pop("max_tokens", None)  # để model tự quyết độ dài (tới giới hạn context)
     t0 = time.perf_counter()
@@ -137,8 +143,9 @@ async def chat_stream(
         body["tools"] = tools
         body["tool_choice"] = "auto"
     if _is_reasoning(body["model"]):
-        body["reasoning_effort"] = "low"
-        body["max_tokens"] = max(max_tokens, 1200)
+        body["reasoning_effort"] = _reasoning_effort(body["model"])
+        # qwen gói Free: 1000 token ra/phút, Groq từ chối max_tokens vượt mức; gpt-oss cần chỗ cho phần suy luận
+        body["max_tokens"] = min(max_tokens, 800) if body["reasoning_effort"] == "none" else max(max_tokens, 1200)
     if settings.llm_unlimited:
         body.pop("max_tokens", None)
     t0 = time.perf_counter()

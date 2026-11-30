@@ -173,3 +173,10 @@ def test_assistant_chat_stream_sse(client, monkeypatch):
     assert kinds[:2] == ["tool_start", "tool"] and events[1]["ok"] is True
     assert "".join(e["text"] for e in events if e["type"] == "delta") == "Hướng Bắc đông nhất."
     assert kinds[-1] == "done" and events[-1]["latency_ms"] == 12
+
+
+def test_qwen_skips_reasoning_and_caps_tokens():
+    from app.llm.client import _reasoning_effort
+
+    assert _reasoning_effort("qwen/qwen3.8-27b") == "none"
+    assert _reasoning_effort("openai/gpt-oss-120b") == "low"
