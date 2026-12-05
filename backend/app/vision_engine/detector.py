@@ -1,28 +1,22 @@
-"""Vehicle Detector (US05).
+"""Vehicle Detector (US05): suy luận YOLO thật (ultralytics) trên khung hình camera.
 
-* `SyntheticDetector`: mô phỏng đầu ra của một mô hình phát hiện (YOLO-like) trên luồng camera tổng hợp — có nhiễu
-  bounding box, confidence phụ thuộc kích thước/khoảng cách, bỏ sót, nhầm lớp và false positive. Có ground truth
-  nên đo được Precision/Recall thực tế theo từng khung (US05-T04, NFR02).
-* `YoloDetector`: suy luận YOLO thật (ultralytics) cho camera RTSP/HTTP/FILE — chỉ nạp khi thư viện có sẵn.
+Một model dùng chung cho mọi camera (`load_detector`), chạy theo lô để 4 camera của một nút giao chỉ tốn một lượt GPU.
 """
 from __future__ import annotations
 
-import random
+import logging
+import threading
 import time
 from collections import deque
 from dataclasses import dataclass
+from pathlib import Path
+
+from app.core.config import settings
+
+log = logging.getLogger("stcs.detector")
 
 CLASSES = ("car", "motorbike", "bus", "truck")
 CONF_THRESHOLD = 0.35
-
-# Ma trận nhầm lớp (xác suất bị gán sang lớp khác)
-_CONFUSION = {
-    "car": {"truck": 0.015},
-    "motorbike": {"car": 0.004},
-    "bus": {"truck": 0.04},
-    "truck": {"bus": 0.03, "car": 0.01},
-}
-
 
 @dataclass
 class Detection:
@@ -85,122 +79,70 @@ class DetectionMetrics:
         }
 
 
-class SyntheticDetector:
-    name = "SimDet-YOLOv8n (synthetic)"
-
-    def __init__(self, seed: int | None = None) -> None:
-        self.rng = random.Random(seed)
-        self.metrics = DetectionMetrics()
-        self.fault = False
-
-    def detect(self, objects: list[dict], degraded: bool = False) -> list[Detection]:
-        if self.fault:
-            raise VisionAlgorithmError("Mô hình nhận diện trả về tensor không hợp lệ (NaN) — lỗi suy luận")
-        t0 = time.perf_counter()
-        rng = self.rng
-        dets: list[Detection] = []
-        for obj in objects:
-            x1, y1, x2, y2 = obj["box"]
-            cy2 = min(y2, 1.0)
-            w, h = x2 - x1, cy2 - y1
-            if w <= 0 or h <= 0:
-                continue
-            area = w * h
-            size_f = min(1.0, area / 0.004)
-            p_detect = 0.70 + 0.29 * size_f - (0.15 if degraded else 0.0)
-            if cy2 >= 0.995 and y2 > 1.05:
-                p_detect -= 0.25  # bị cắt ở mép khung
-            if rng.random() > p_detect:
-                continue
-            jit = 0.035 if degraded else 0.02
-            jx, jy = w * jit, h * jit
-            box = (
-                x1 + rng.gauss(0, jx), y1 + rng.gauss(0, jy),
-                x2 + rng.gauss(0, jx), cy2 + rng.gauss(0, jy * 0.6),
-            )
-            cls = obj["cls"]
-            for other, p in _CONFUSION.get(cls, {}).items():
-                if rng.random() < p * (2.5 if degraded else 1.0):
-                    cls = other
-                    break
-            conf = rng.gauss(0.58 + 0.38 * size_f - (0.08 if degraded else 0), 0.05)
-            conf = max(0.2, min(0.99, conf))
-            if conf < CONF_THRESHOLD:
-                continue
-            dets.append(Detection(box, cls, conf, obj["id"]))
-        # False positive hiếm
-        if rng.random() < (0.03 if degraded else 0.008):
-            cx, cy = rng.uniform(0.2, 0.8), rng.uniform(0.4, 0.9)
-            s = rng.uniform(0.02, 0.05)
-            dets.append(Detection((cx - s, cy - s * 0.8, cx + s, cy), rng.choice(CLASSES), rng.uniform(0.36, 0.48)))
-        infer_ms = (time.perf_counter() - t0) * 1000.0
-        self._evaluate(objects, dets, infer_ms)
-        return dets
-
-    def _evaluate(self, objects: list[dict], dets: list[Detection], infer_ms: float) -> None:
-        """So khớp detection ↔ ground truth (IoU ≥ 0.5). Đối tượng quá nhỏ / bị cắt mạnh ở mép là "vùng bỏ qua":
-        detection khớp với chúng không tính TP lẫn FP; bỏ sót chúng không tính FN."""
-
-        def ignored(o: dict) -> bool:
-            x1, y1, x2, y2 = o["box"]
-            return y2 > 1.08 or (x2 - x1) * (min(y2, 1.0) - y1) < 0.0006
-
-        gts = [(o, ignored(o)) for o in objects]
-        used: set[int] = set()
-        tp = cls_ok = ign = 0
-        for d in sorted(dets, key=lambda x: -x.conf):
-            best_j, best_iou = -1, 0.5
-            for j, (g, _) in enumerate(gts):
-                if j in used:
-                    continue
-                gb = (g["box"][0], g["box"][1], g["box"][2], min(g["box"][3], 1.0))
-                v = iou(d.box, gb)
-                if v >= best_iou:
-                    best_j, best_iou = j, v
-            if best_j < 0:
-                continue
-            used.add(best_j)
-            g, is_ignored = gts[best_j]
-            if is_ignored:
-                ign += 1
-                continue
-            tp += 1
-            cls_ok += int(g["cls"] == d.cls)
-        fp = len(dets) - tp - ign
-        fn = sum(1 for j, (_, is_ignored) in enumerate(gts) if not is_ignored and j not in used)
-        avg_conf = sum(d.conf for d in dets) / len(dets) if dets else None
-        self.metrics.record(infer_ms, tp, fp, fn, avg_conf, cls_ok)
-
-
 class YoloDetector:
-    """Bộ nhận diện YOLO thật (tuỳ chọn). Ánh xạ lớp COCO → 4 lớp của hệ thống."""
+    """YOLO thật. Lớp của model (COCO hoặc model tự train) được quy về 4 lớp của hệ thống; lớp khác bị bỏ."""
 
-    COCO_MAP = {2: "car", 3: "motorbike", 5: "bus", 7: "truck"}
+    NAME_MAP = {"car": "car", "suv": "car", "motorbike": "motorbike", "motorcycle": "motorbike",
+                "bus": "bus", "truck": "truck"}
 
-    def __init__(self, weights: str = "yolov8n.pt") -> None:
+    def __init__(self, weights: str, conf: float = CONF_THRESHOLD, imgsz: int = 640, device: str = "") -> None:
         from ultralytics import YOLO  # type: ignore  # noqa: WPS433 - import tuỳ chọn
 
         self.model = YOLO(weights)
-        self.name = f"YOLO ({weights})"
+        self.name = f"YOLO ({Path(weights).name})"
+        self.conf, self.imgsz, self.device = conf, imgsz, device or None
         self.metrics = DetectionMetrics()
-        self.fault = False
+        self._cls = {int(i): self.NAME_MAP[n] for i, n in self.model.names.items() if n in self.NAME_MAP}
+        if not self._cls:
+            raise ValueError(f"Model {weights} không có lớp xe nào (car/motorbike/bus/truck)")
+        self._lock = threading.Lock()  # model ultralytics không an toàn khi nhiều thread cùng predict
+
+    def detect_frames(self, frames: list) -> list[list[Detection]]:
+        t0 = time.perf_counter()
+        with self._lock:
+            results = self.model.predict(frames, verbose=False, conf=self.conf, imgsz=self.imgsz,
+                                         classes=list(self._cls), device=self.device)
+        out: list[list[Detection]] = []
+        for frame, res in zip(frames, results):
+            h, w = frame.shape[:2]
+            out.append([
+                Detection((x1 / w, y1 / h, x2 / w, y2 / h), self._cls[int(c)], float(p))
+                for (x1, y1, x2, y2), c, p in zip(res.boxes.xyxy.tolist(), res.boxes.cls.tolist(),
+                                                   res.boxes.conf.tolist())
+            ])
+        infer_ms = (time.perf_counter() - t0) * 1000.0 / max(len(frames), 1)
+        confs = [d.conf for dets in out for d in dets]
+        self.metrics.record(infer_ms, 0, 0, 0, sum(confs) / len(confs) if confs else None, 0)
+        return out
 
     def detect_frame(self, frame) -> list[Detection]:
-        if self.fault:
-            raise VisionAlgorithmError("Lỗi suy luận mô hình YOLO")
-        t0 = time.perf_counter()
-        h, w = frame.shape[:2]
-        res = self.model.predict(frame, verbose=False, conf=CONF_THRESHOLD, classes=list(self.COCO_MAP))[0]
-        dets = []
-        for box, cls_id, conf in zip(res.boxes.xyxy.tolist(), res.boxes.cls.tolist(), res.boxes.conf.tolist()):
-            cls = self.COCO_MAP.get(int(cls_id))
-            if cls:
-                x1, y1, x2, y2 = box
-                dets.append(Detection((x1 / w, y1 / h, x2 / w, y2 / h), cls, float(conf)))
-        infer_ms = (time.perf_counter() - t0) * 1000.0
-        avg_conf = sum(d.conf for d in dets) / len(dets) if dets else None
-        self.metrics.record(infer_ms, 0, 0, 0, avg_conf, 0)
-        return dets
+        return self.detect_frames([frame])[0]
+
+
+_detector: YoloDetector | None = None
+_detector_error: str | None = None
+_detector_lock = threading.Lock()
+
+
+def load_detector() -> tuple[YoloDetector | None, str | None]:
+    """Nạp model một lần cho cả tiến trình. Trả về (detector, lỗi) — lỗi thì camera vẫn có hình nhưng không đếm xe."""
+    global _detector, _detector_error
+    with _detector_lock:
+        if _detector is None and _detector_error is None:
+            weights = settings.yolo_weights
+            if not yolo_available():
+                _detector_error = "Chưa cài ultralytics (pip install -r requirements-vision.txt)"
+            elif not Path(weights).is_file():
+                _detector_error = f"Không tìm thấy file trọng số YOLO: {weights} (đặt STCS_YOLO_WEIGHTS)"
+            else:
+                try:
+                    _detector = YoloDetector(weights, imgsz=settings.yolo_imgsz, device=settings.yolo_device)
+                    log.info("Đã nạp %s", _detector.name)
+                except Exception as exc:  # pragma: no cover - phụ thuộc môi trường
+                    _detector_error = f"Không nạp được YOLO: {exc}"
+            if _detector_error:
+                log.warning(_detector_error)
+        return _detector, _detector_error
 
 
 def yolo_available() -> bool:

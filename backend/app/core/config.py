@@ -142,6 +142,15 @@ class Settings:
     llm_min_gap_s: float = 20.0          # không gọi LLM dày hơn mức này kể cả khi có sự kiện
     llm_pending_ttl_s: float = 120.0     # đề xuất chế độ Tư vấn hết hạn nếu không được duyệt
 
+    # YOLO chạy trên khung hình TrafficSim / camera thật. Thiết bị: "" = tự chọn (GPU nếu có), "cpu", "0"…
+    yolo_weights: str = field(default_factory=lambda: _env(
+        "STCS_YOLO_WEIGHTS", str(BASE_DIR / "yolo" / "models" / "vehicle_detection.pt")))
+    yolo_imgsz: int = field(default_factory=lambda: int(_env("STCS_YOLO_IMGSZ", "640")))
+    yolo_device: str = field(default_factory=lambda: _env("STCS_YOLO_DEVICE", ""))
+    # Host được phép làm nguồn TrafficSim (giao thức TCP riêng, không xác thực — chỉ cho máy tin cậy)
+    trafficsim_hosts: tuple[str, ...] = field(default_factory=lambda: tuple(
+        h.strip() for h in _env("STCS_TRAFFICSIM_HOSTS", "127.0.0.1,localhost").split(",") if h.strip()))
+
     # Chế độ demo: trang đăng nhập hiện tài khoản mẫu + mật khẩu và nút đăng nhập nhanh.
     # Tắt khi triển khai thật (docker-compose mặc định tắt).
     demo_mode: bool = field(default_factory=lambda: _env("STCS_DEMO_MODE", "1") == "1")

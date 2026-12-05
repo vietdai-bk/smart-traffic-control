@@ -76,12 +76,10 @@ const SECTIONS: { title: string; hint?: string; fields: FieldDef[] }[] = [
     ],
   },
   {
-    title: "Bộ điều khiển đèn & mô phỏng",
+    title: "Bộ điều khiển đèn (TrafficSim)",
     fields: [
-      { key: "controller_endpoint", label: "Địa chỉ bộ điều khiển" },
+      { key: "controller_endpoint", label: "Địa chỉ app TrafficSim (trafficsim://host:cổng)" },
       { key: "controller_model", label: "Model bộ điều khiển" },
-      { key: "base_demand_ns", label: "Lưu lượng mô phỏng Bắc–Nam (xe/h/hướng)", type: "number" },
-      { key: "base_demand_ew", label: "Lưu lượng mô phỏng Đông–Tây (xe/h/hướng)", type: "number" },
     ],
   },
 ];
@@ -127,7 +125,7 @@ function IntersectionTab({ list, reload, selected, setSelected }: { list: Inters
   const create = async () => {
     try {
       const it = await api.post<Intersection>("/intersections", { ...newIt, lanes_per_approach: Number(newIt.lanes_per_approach), create_default_cameras: true });
-      toast("success", "Đã tạo nút giao", `${it.name} kèm 4 camera mô phỏng`);
+      toast("success", "Đã tạo nút giao", `${it.name} kèm 4 camera TrafficSim`);
       setCreating(false);
       setNewIt({ code: "", name: "", district: "", lanes_per_approach: 3 });
       reload();
@@ -272,7 +270,7 @@ function IntersectionTab({ list, reload, selected, setSelected }: { list: Inters
           <Field label="Tên nút giao" className="sm:col-span-2"><Input value={newIt.name} onChange={(e) => setNewIt({ ...newIt, name: e.target.value })} placeholder="Nút giao Nguyễn Văn Linh – Hàm Nghi" /></Field>
           <Field label="Quận / khu vực" className="sm:col-span-2"><Input value={newIt.district} onChange={(e) => setNewIt({ ...newIt, district: e.target.value })} /></Field>
         </div>
-        <p className="mt-3 text-2xs text-ink-mute">Hệ thống tự tạo 4 camera mô phỏng cho 4 hướng và cấu hình đèn mặc định an toàn. Có thể chỉnh chi tiết sau khi tạo.</p>
+        <p className="mt-3 text-2xs text-ink-mute">Hệ thống tự tạo 4 camera (Cam_N/S/E/W của app TrafficSim ở địa chỉ bộ điều khiển) và cấu hình đèn mặc định an toàn. Có thể chỉnh chi tiết sau khi tạo.</p>
       </Modal>
 
       <Modal
@@ -303,10 +301,10 @@ const EMPTY_CAM = {
   code: "",
   name: "",
   direction: "NORTH" as Direction,
-  source_type: "SIMULATED" as Camera["source_type"],
+  source_type: "TRAFFICSIM" as Camera["source_type"],
   stream_url: "",
   resolution: "1280x720",
-  target_fps: 15,
+  target_fps: 10,
   roi_length_m: 60,
   density_medium: "" as number | "",
   density_high: "" as number | "",
@@ -497,15 +495,15 @@ function CameraTab({ list, reload, selected, setSelected }: { list: Intersection
               <Field label="Tên" className="sm:col-span-2"><Input value={edit.data.name} onChange={(e) => setEdit({ ...edit, data: { ...edit.data, name: e.target.value } })} /></Field>
               <Field label="Nguồn">
                 <Select value={edit.data.source_type} onChange={(e) => setEdit({ ...edit, data: { ...edit.data, source_type: e.target.value as Camera["source_type"] } })}>
-                  <option value="SIMULATED">Mô phỏng (SIMULATED)</option>
+                  <option value="TRAFFICSIM">TrafficSim (app mô phỏng Unity)</option>
                   <option value="RTSP">RTSP</option>
                   <option value="HTTP">HTTP / MJPEG</option>
                   <option value="FILE">Tệp video</option>
                 </Select>
               </Field>
               <Field label="Độ phân giải"><Input value={edit.data.resolution} onChange={(e) => setEdit({ ...edit, data: { ...edit.data, resolution: e.target.value } })} /></Field>
-              <Field label="Stream URL" className="sm:col-span-2" hint="Camera thực cần cài OpenCV (requirements-vision.txt)">
-                <Input value={edit.data.stream_url} onChange={(e) => setEdit({ ...edit, data: { ...edit.data, stream_url: e.target.value } })} placeholder="rtsp://user:pass@10.0.0.10:554/stream1" />
+              <Field label="Stream URL" className="sm:col-span-2" hint={edit.data.source_type === "TRAFFICSIM" ? "Bỏ trống = camera cùng hướng của app TrafficSim nút giao đang dùng" : "Camera thực cần cài OpenCV (requirements-vision.txt)"}>
+                <Input value={edit.data.stream_url} onChange={(e) => setEdit({ ...edit, data: { ...edit.data, stream_url: e.target.value } })} placeholder={edit.data.source_type === "TRAFFICSIM" ? "trafficsim://127.0.0.1:9000/Cam_N" : "rtsp://user:pass@10.0.0.10:554/stream1"} />
               </Field>
               <Field label="FPS mục tiêu"><Input type="number" value={edit.data.target_fps} onChange={(e) => setEdit({ ...edit, data: { ...edit.data, target_fps: Number(e.target.value) } })} /></Field>
               <Field label="Chiều dài ROI (m)"><Input type="number" value={edit.data.roi_length_m} onChange={(e) => setEdit({ ...edit, data: { ...edit.data, roi_length_m: Number(e.target.value) } })} /></Field>

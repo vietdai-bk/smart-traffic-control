@@ -19,7 +19,6 @@ class Perm(str, enum.Enum):
     ALERTS_ACK = "alerts:ack"
     SIGNAL_CONTROL = "signal:control"
     SIGNAL_MODE = "signal:mode"
-    SIM_CONTROL = "sim:control"
     CONFIG_VIEW = "config:view"
     CONFIG_MANAGE = "config:manage"
     USERS_MANAGE = "users:manage"
@@ -33,7 +32,7 @@ _COMMON = {Perm.LIVE_VIEW, Perm.STATS_VIEW, Perm.STATS_EXPORT, Perm.ALERTS_VIEW,
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Perm]] = {
     Role.ADMIN: frozenset(Perm),
-    Role.OPERATOR: frozenset(_COMMON | {Perm.SIGNAL_CONTROL, Perm.SIGNAL_MODE, Perm.ALERTS_ACK, Perm.SIM_CONTROL,
+    Role.OPERATOR: frozenset(_COMMON | {Perm.SIGNAL_CONTROL, Perm.SIGNAL_MODE, Perm.ALERTS_ACK,
                                         Perm.LLM_SUPERVISE, Perm.ASSISTANT_USE, Perm.REPORT_AI}),
     Role.MANAGER: frozenset(_COMMON | {Perm.AUDIT_VIEW, Perm.ASSISTANT_USE, Perm.REPORT_AI}),
     # FR02 "Người xem dữ liệu": chỉ xem thống kê & cảnh báo, không xem video trực tiếp (NFR15)

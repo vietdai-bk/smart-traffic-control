@@ -13,6 +13,7 @@ from app.models.intersection import Camera, Intersection
 from app.schemas.intersection import IntersectionBase, IntersectionCreate, IntersectionOut, IntersectionUpdate
 from app.services.manager import manager
 from app.vision_engine.geometry import CameraCalibration
+from app.vision_engine.trafficsim import camera_url
 
 router = APIRouter(prefix="/intersections", tags=["Intersections"])
 DIR_VI = {"NORTH": "Bắc", "SOUTH": "Nam", "EAST": "Đông", "WEST": "Tây"}
@@ -57,7 +58,7 @@ def create_intersection(body: IntersectionCreate, request: Request, db: Session 
             if db.query(Camera).filter(Camera.code == code).first():
                 code = f"CAM-{it.id}-{d[0]}"
             db.add(Camera(code=code, name=f"Camera hướng {DIR_VI[d]}", intersection_id=it.id, direction=d,
-                          source_type="SIMULATED", stream_url=f"rtsp://sim.stcs.local/{it.code.lower()}/{d.lower()}",
+                          source_type="TRAFFICSIM", stream_url=camera_url(it.controller_endpoint, d), target_fps=10,
                           roi=calib.roi_polygon(60.0), counting_line=calib.counting_line()))
     db.commit()
     audit(db, "CONFIG", "CREATE_INTERSECTION", f"Tạo nút giao {it.name} ({it.code})", username=cur.username,

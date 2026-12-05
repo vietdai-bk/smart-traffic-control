@@ -12,7 +12,6 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from app.control_engine.adapter import SimulatedSignalController
 from app.control_engine.adaptive import AdaptivePlanner, AdaptiveResult, ApproachDemand
 from app.control_engine.fsm import CommandResult, CycleRecord, GreenPlan, SignalControllerFSM, TransitionEvent
 from app.control_engine.phases import DIRECTION_LABELS, DIRECTIONS, PHASES, Interval, Mode
@@ -33,11 +32,11 @@ from app.services.alert_service import (
 from app.services.stats import StatsAccumulator, load_today_totals
 from app.vision_engine.counter import DirectionalCounter
 from app.vision_engine.density import LEVEL_LABELS, DensityAnalyzer
-from app.vision_engine.detector import CLASSES, SyntheticDetector, VisionAlgorithmError
+from app.vision_engine.detector import CLASSES, DetectionMetrics
 from app.vision_engine.geometry import CameraCalibration, polygon_y_range
-from app.vision_engine.simulator import TrafficSimulator
 from app.vision_engine.stream_manager import DEGRADED, OFFLINE, ONLINE, CameraInfo, CameraStream
 from app.vision_engine.tracker import CentroidTracker
+from app.vision_engine.trafficsim import SimCameraSource, TrafficSimSignalController
 
 log = logging.getLogger("stcs.runtime")
 CLS_INDEX = {c: i for i, c in enumerate(CLASSES)}
@@ -91,8 +90,6 @@ class IntersectionConfig:
     density_medium: float
     density_high: float
     alert_hold_s: int
-    base_demand_ns: int
-    base_demand_ew: int
     controller_endpoint: str
     controller_model: str
     cameras: list[CameraConfig] = field(default_factory=list)
@@ -105,7 +102,7 @@ class IntersectionConfig:
             all_red_s=m.all_red_s, min_green_s=m.min_green_s, max_green_s=m.max_green_s,
             cycle_min_s=m.cycle_min_s, cycle_max_s=m.cycle_max_s, saturation_flow=m.saturation_flow,
             failsafe_strategy=m.failsafe_strategy, density_medium=m.density_medium, density_high=m.density_high,
-            alert_hold_s=m.alert_hold_s, base_demand_ns=m.base_demand_ns, base_demand_ew=m.base_demand_ew,
+            alert_hold_s=m.alert_hold_s,
             controller_endpoint=m.controller_endpoint, controller_model=m.controller_model,
             cameras=[
                 CameraConfig(
@@ -134,7 +131,7 @@ class DirectionPipeline:
     """Pipeline thị giác cho 1 hướng: camera → detector → tracker → counter → density."""
 
     def __init__(self, direction: str, cam: CameraConfig | None, calib: CameraCalibration, lanes: int,
-                 frame_hz: float, seed: int) -> None:
+                 frame_hz: float) -> None:
         self.direction = direction
         self.cfg = cam
         self.calib = calib
@@ -148,13 +145,11 @@ class DirectionPipeline:
                            cam.target_fps, cam.is_enabled),
                 frame_hz,
             )
-        self.detector = SyntheticDetector(seed)
         self.tracker = CentroidTracker(calib)
         roi_top, _ = polygon_y_range(self.roi)
         line_y = (self.line[0][1] + self.line[1][1]) / 2
         self.counter = DirectionalCounter(line_y, roi_top, roi_len)
         self.analyzer = DensityAnalyzer(roi_len, lanes)
-        self.objects: list[dict] = []
         self.tracks = []
         self.last_frame_ts: float | None = None
         self.offline_since: float | None = None
@@ -165,21 +160,13 @@ class DirectionPipeline:
         high = self.cfg.density_high if self.cfg and self.cfg.density_high is not None else cfg.density_high
         return float(med), float(high)
 
-    def process(self, sim_objects_fn, now: float, degraded_vision: bool) -> list:
+    def process(self, now: float) -> list:
         cam = self.camera
         if cam is None:
             return []
-        if cam.info.source_type == "SIMULATED":
-            objs = cam.read_simulated(sim_objects_fn, now)
-            if objs is None:
-                return []
-            self.objects = objs
-            dets = self.detector.detect(objs, degraded=cam.fault == "DEGRADE" or degraded_vision)
-        else:
-            dets = cam.read_real(now)
-            if dets is None:
-                return []
-            self.objects = []
+        dets = cam.read_real(now)
+        if dets is None:
+            return []
         dt = (now - self.last_frame_ts) if self.last_frame_ts else 0.1
         dt = min(max(dt, 0.02), 1.0)
         self.last_frame_ts = now
@@ -193,18 +180,12 @@ class DirectionPipeline:
         if self.last_frame_ts and now - self.last_frame_ts > 1.5:
             self.tracker.reset()
             self.tracks = []
-            self.objects = []
 
     def frame_payload(self) -> dict:
         cam = self.camera
         return {
             "status": cam.status if cam else "NO_CAMERA",
             "frame_no": cam.frame_no if cam else 0,
-            "objects": [
-                [round(o["box"][0], 4), round(o["box"][1], 4), round(o["box"][2], 4), round(o["box"][3], 4),
-                 CLS_INDEX[o["cls"]], o["color"], int(o["brake"]), o["id"]]
-                for o in self.objects
-            ] if cam and cam.connected else [],
             "tracks": [
                 [t.id, round(t.box[0], 4), round(t.box[1], 4), round(t.box[2], 4), round(t.box[3], 4),
                  CLS_INDEX.get(t.cls, 0), round(t.conf, 2), int(t.stopped)]
@@ -212,9 +193,24 @@ class DirectionPipeline:
             ] if cam and cam.connected else [],
         }
 
+    def drop_data(self) -> None:
+        """Camera mất tín hiệu: không giữ số liệu cũ — hướng này coi như chưa có dữ liệu."""
+        self.analyzer.last = None
+        self.analyzer.smoothed = 0.0
+        self.tracker.reset()
+        self.tracks = []
+        self.level = "LOW"
+
+    def detection(self) -> dict:
+        m = self.camera.metrics if self.camera else None
+        return (m or _NO_METRICS).summary()
+
     def close(self) -> None:
         if self.camera:
             self.camera.close()
+
+
+_NO_METRICS = DetectionMetrics()
 
 
 class IntersectionRuntime:
@@ -223,8 +219,8 @@ class IntersectionRuntime:
         self.id = cfg.id
         self.lock = threading.RLock()
         self.started_at = time.time()
-        self.sim = TrafficSimulator(cfg.lanes, cfg.base_demand_ns, cfg.base_demand_ew, seed=cfg.id * 7919)
-        self.adapter = SimulatedSignalController(cfg.controller_endpoint, cfg.controller_model, seed=cfg.id)
+        self.calib = CameraCalibration(lanes=cfg.lanes)
+        self.adapter = TrafficSimSignalController(cfg.controller_endpoint, cfg.controller_model)
         self.planner = AdaptivePlanner()
         self.latest_plan: AdaptiveResult | None = None
         self.plan_applied = False
@@ -263,9 +259,8 @@ class IntersectionRuntime:
             p.close()
         by_dir = {c.direction: c for c in self.cfg.cameras}
         self.pipelines = {
-            d: DirectionPipeline(d, by_dir.get(d), self.sim.calib, self.cfg.lanes, settings.frame_hz,
-                                 seed=self.id * 100 + i)
-            for i, d in enumerate(DIRECTIONS)
+            d: DirectionPipeline(d, by_dir.get(d), self.calib, self.cfg.lanes, settings.frame_hz)
+            for d in DIRECTIONS
         }
 
     def _load_totals(self) -> None:
@@ -282,19 +277,20 @@ class IntersectionRuntime:
         old = self.cfg
         self.cfg = cfg
         self.fsm.update_config(cfg.timing(), cfg.fixed_plan(), cfg.failsafe_strategy)
-        self.sim.set_demand(cfg.lanes, cfg.base_demand_ns, cfg.base_demand_ew)
+        if cfg.controller_endpoint != old.controller_endpoint:
+            new_adapter = TrafficSimSignalController(cfg.controller_endpoint, cfg.controller_model)
+            self.adapter.close()
+            self.adapter = new_adapter
+        self.calib = CameraCalibration(lanes=cfg.lanes)
         cams_changed = [(c.id, c.direction, c.source_type, c.stream_url, c.roi, c.counting_line, c.roi_length_m,
                          c.is_enabled, c.resolution, c.target_fps) for c in old.cameras] != \
                        [(c.id, c.direction, c.source_type, c.stream_url, c.roi, c.counting_line, c.roi_length_m,
                          c.is_enabled, c.resolution, c.target_fps) for c in cfg.cameras]
         if cams_changed or old.lanes != cfg.lanes:
             totals = {d: p.counter.totals for d, p in self.pipelines.items()}
-            faults = {p.camera.info.id: p.camera.fault for p in self.pipelines.values() if p.camera}
             self._build_pipelines()
             for d, p in self.pipelines.items():
                 p.counter.totals = totals.get(d, p.counter.totals)
-                if p.camera and p.camera.info.id in faults:
-                    p.camera.inject_fault(faults[p.camera.info.id])
         else:
             by_dir = {c.direction: c for c in cfg.cameras}
             for d, p in self.pipelines.items():
@@ -307,6 +303,7 @@ class IntersectionRuntime:
     def close(self) -> None:
         for p in self.pipelines.values():
             p.close()
+        self.adapter.close()
         self.stats.flush()
 
     # ------------------------------------------------------------------ FSM callbacks
@@ -386,15 +383,8 @@ class IntersectionRuntime:
     @_locked
     def tick(self, dt: float, now: float) -> None:
         t0 = time.perf_counter()
-        heads = self.fsm.heads()
-        self.sim.step(dt, heads)
         for d, p in self.pipelines.items():
-            approach = self.sim.approaches[d]
-            try:
-                events = p.process(approach.visible_objects, now, degraded_vision=False)
-            except VisionAlgorithmError as exc:
-                self._vision_error(str(exc))
-                events = []
+            events = p.process(now)
             if p.camera and (not p.camera.connected):
                 p.mark_no_frame(now)
             if events:
@@ -429,6 +419,8 @@ class IntersectionRuntime:
             for p in self.pipelines.values():
                 p.counter.totals = {k: 0 for k in p.counter.totals}
 
+        self._check_vision()
+
         # 1) Heartbeat camera (US12-T01/T02)
         any_offline = []
         for d, p in self.pipelines.items():
@@ -437,6 +429,9 @@ class IntersectionRuntime:
                 continue
             status = cam.evaluate(now)
             self._camera_incident(cam, status)
+            if status == OFFLINE and p.analyzer.last is not None:
+                p.drop_data()
+                self.monitor.clear(d, "Camera mất tín hiệu — không còn dữ liệu để đánh giá")
             if status == OFFLINE and cam.info.is_enabled:
                 any_offline.append(cam.info.code)
 
@@ -519,21 +514,24 @@ class IntersectionRuntime:
                                   f"Camera hướng {label} suy giảm chất lượng (FPS {cam.fps:.1f}, mất gói tin)")
             self.camera_incidents[cam.info.id] = (DEGRADED, iid)
 
-    def _vision_error(self, msg: str) -> None:
-        if self.vision_incident is None:
+    def _vision_issue(self) -> str | None:
+        """Lỗi YOLO thật: không nạp được model, hoặc suy luận lỗi trên khung hình đang nhận được."""
+        for p in self.pipelines.values():
+            src = p.camera.real if p.camera else None
+            if isinstance(src, SimCameraSource) and src.link.connected:
+                if src.link.detector_error or src.link.vision_error:
+                    return src.link.vision_error or src.link.detector_error
+        return None
+
+    def _check_vision(self) -> None:
+        msg = self._vision_issue()
+        if msg and self.vision_incident is None:
             self.vision_incident = create_incident(self.id, "VISION", None, f"AI-{self.cfg.code}",
                                                    "ALGORITHM_ERROR", "CRITICAL", msg)
-        self.vision_fault = True
-
-    @_locked
-    def set_vision_fault(self, on: bool) -> None:
-        for p in self.pipelines.values():
-            p.detector.fault = on
-        if not on:
-            self.vision_fault = False
-            if self.vision_incident:
-                recover_incident(self.vision_incident)
-                self.vision_incident = None
+        elif not msg and self.vision_incident is not None:
+            recover_incident(self.vision_incident)
+            self.vision_incident = None
+        self.vision_fault = msg is not None
 
     def enter_failsafe(self, reason: str, emergency_flash: bool = False) -> None:
         if self.fsm.mode == Mode.FAILSAFE:
@@ -563,7 +561,7 @@ class IntersectionRuntime:
                 issues.append(f"Camera {p.camera.info.code} đang OFFLINE")
         if not self.controller_online or self.adapter.fault:
             issues.append("Bộ điều khiển đèn mất kết nối")
-        if self.vision_fault or any(p.detector.fault for p in self.pipelines.values()):
+        if self.vision_fault:
             issues.append("Thuật toán phân tích hình ảnh đang lỗi")
         return issues
 
@@ -672,12 +670,12 @@ class IntersectionRuntime:
             "level_label": LEVEL_LABELS[p.level],
             "avg_wait_s": None if (w := p.counter.avg_wait(300, now)) is None else round(w, 1),
             "thresholds": {"medium": med, "high": high},
-            "detection": p.detector.metrics.summary(),
+            "detection": p.detection(),
             "geometry": {
                 "roi": p.roi,
                 "counting_line": p.line,
                 "roi_length_m": p.counter.roi_length_m,
-                "calibration": self.sim.calib.to_dict(),
+                "calibration": self.calib.to_dict(),
             },
         }
 
@@ -694,6 +692,7 @@ class IntersectionRuntime:
         levels = [m["level"] for m in dirs.values()]
         worst = "HIGH" if "HIGH" in levels else ("MEDIUM" if "MEDIUM" in levels else "LOW")
         cams = [m["camera"] for m in dirs.values() if m["camera"]]
+        link = self.adapter.link
         return {
             "type": "snapshot",
             "intersection_id": self.id,
@@ -722,7 +721,7 @@ class IntersectionRuntime:
                 "today_total": sum(sum(m["counts_total"].values()) for m in dirs.values()),
             },
             "detection": {
-                "model": self.pipelines["NORTH"].detector.name,
+                "model": link.detector.name if link.detector else (link.detector_error or "YOLO chưa nạp"),
                 "inference_ms": avg("inference_ms"),
                 "precision": avg("precision"),
                 "recall": avg("recall"),
@@ -732,8 +731,13 @@ class IntersectionRuntime:
                 "fps": round(sum(c["fps"] for c in cams) / len(cams), 1) if cams else 0,
             },
             "sim": {
-                **self.sim.state(),
-                "vision_fault": self.vision_fault or any(p.detector.fault for p in self.pipelines.values()),
+                "endpoint": link.label,
+                "connected": link.connected,
+                "error": link.error,
+                "phase": link.state.get("phase") if link.connected else None,
+                "mode": link.state.get("mode") if link.connected else None,
+                "sim_time": link.state.get("sim_time") if link.connected else None,
+                "vision_fault": self.vision_fault,
                 "controller_fault": self.adapter.fault,
             },
             "health_issues": self.health_issues(),

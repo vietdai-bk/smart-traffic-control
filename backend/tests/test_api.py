@@ -85,10 +85,26 @@ def test_mode_switch_and_command(client, tokens):
     assert cmds["total"] >= 3
 
 
-def test_failsafe_on_camera_loss(client, tokens):
+def wait_for(fn, timeout=10.0):
     import time
 
-    client.post("/api/simulation/1/camera", headers=tokens["operator"], json={"direction": "EAST", "action": "DISCONNECT"})
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if fn():
+            return True
+        time.sleep(0.3)
+    return False
+
+
+def test_failsafe_on_camera_loss(client, tokens):
+    """TrafficSim ngừng gửi camera hướng Đông khi đang AUTO → FAILSAFE; có lại hình → khôi phục được."""
+    import time
+
+    from tests.conftest import FAKE_SIM
+
+    state = lambda: client.get("/api/signals/1/state", headers=tokens["operator"]).json()  # noqa: E731
+    assert wait_for(lambda: state()["directions"]["EAST"]["camera"]["status"] == "ONLINE")
+    FAKE_SIM.cameras.remove("Cam_E")
     deadline = time.time() + 8
     mode = None
     while time.time() < deadline:
@@ -99,10 +115,25 @@ def test_failsafe_on_camera_loss(client, tokens):
     assert mode == "FAILSAFE"
     r = client.post("/api/signals/1/recover", headers=tokens["operator"], json={"mode": "AUTO", "confirm": True})
     assert r.json()["status"] == "REJECTED"
-    client.post("/api/simulation/1/reset", headers=tokens["operator"])
-    time.sleep(1.5)
+    FAKE_SIM.cameras.append("Cam_E")
+    assert wait_for(lambda: not state()["health_issues"])
     r = client.post("/api/signals/1/recover", headers=tokens["operator"], json={"mode": "AUTO", "confirm": True})
     assert r.json()["status"] == "EXECUTED"
+
+
+def test_backend_drives_sim_lights(client, tokens):
+    """Lệnh chuyển pha trên STCS phải tới được đèn trong TrafficSim (set_phase sang trục kia)."""
+    from tests.conftest import FAKE_SIM
+
+    op = tokens["operator"]
+    client.post("/api/signals/1/mode", headers=op, json={"mode": "MANUAL", "confirm": True})
+    before = client.get("/api/signals/1/state", headers=op).json()["signal"]["phase_id"]
+    want = "EW_GREEN" if before == 1 else "NS_GREEN"
+    FAKE_SIM.commands.clear()
+    r = client.post("/api/signals/1/command", headers=op, json={"command": "NEXT_PHASE", "confirm": True})
+    assert r.json()["status"] in ("EXECUTED", "SCHEDULED")
+    assert wait_for(lambda: {"cmd": "set_phase", "phase": want} in FAKE_SIM.commands, timeout=20)
+    client.post("/api/signals/1/mode", headers=op, json={"mode": "AUTO", "confirm": True})
 
 
 def test_intersection_config_validation(client, tokens):
@@ -131,18 +162,17 @@ def test_camera_crud_and_ping(client, tokens):
     assert client.delete(f"/api/intersections/{iid}", headers=tokens["admin"]).status_code == 204
 
 
-def test_stats_and_evaluation(client, tokens):
+def test_stats_and_evaluation_without_history(client, tokens):
+    """CSDL mới không có dữ liệu giả: các API thống kê vẫn chạy, chỉ trả rỗng."""
     h = tokens["manager"]
-    assert client.get("/api/stats/timeseries?preset=7d", headers=h).json()
-    by = client.get("/api/stats/by-direction?preset=24h&intersection_id=1", headers=h).json()
-    assert {d["direction"] for d in by} == {"NORTH", "SOUTH", "EAST", "WEST"}
+    assert client.get("/api/stats/timeseries?preset=7d", headers=h).status_code == 200
+    assert client.get("/api/stats/by-direction?preset=24h&intersection_id=1", headers=h).status_code == 200
     r = client.get("/api/stats/export?preset=24h&format=csv", headers=h)
-    assert r.status_code == 200 and "Nút giao" in r.text
+    assert r.status_code == 200
     r = client.get("/api/stats/export?preset=24h&format=json", headers=h)
-    assert r.json()["rows"]
-    ev = client.get("/api/evaluation/summary?days=7", headers=h).json()
-    assert ev["improvement"]["wait_reduction_pct"] > 0
-    assert len(client.get("/api/evaluation/hourly", headers=h).json()) == 24
+    assert r.status_code == 200
+    assert client.get("/api/evaluation/summary?days=7", headers=h).status_code == 200
+    assert client.get("/api/evaluation/hourly", headers=h).status_code == 200
     assert client.get("/api/stats/overview?preset=custom", headers=h).status_code == 422
 
 

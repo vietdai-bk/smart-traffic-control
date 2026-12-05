@@ -20,6 +20,7 @@ from app.services.manager import manager
 from app.vision_engine.geometry import CameraCalibration
 from app.vision_engine.source_policy import SourceNotAllowed, validate_source
 from app.vision_engine.stream_manager import opencv_available
+from app.vision_engine.trafficsim import camera_url
 
 router = APIRouter(prefix="/cameras", tags=["Cameras"])
 
@@ -45,7 +46,7 @@ def capabilities(_: CurrentUser = Depends(require(Perm.CONFIG_VIEW))):
     from app.vision_engine.detector import yolo_available
 
     return {"opencv": opencv_available(), "yolo": yolo_available(),
-            "sources": ["SIMULATED", "RTSP", "HTTP", "FILE"]}
+            "sources": ["TRAFFICSIM", "RTSP", "HTTP", "FILE"]}
 
 
 def _check_source(source_type: str, stream_url: str) -> None:
@@ -66,6 +67,8 @@ def _check_intersection(db: Session, iid: int) -> Intersection:
 def create_camera(body: CameraCreate, request: Request, db: Session = Depends(get_db),
                   cur: CurrentUser = Depends(require(Perm.CONFIG_MANAGE))):
     it = _check_intersection(db, body.intersection_id)
+    if body.source_type == "TRAFFICSIM" and not body.stream_url:
+        body.stream_url = camera_url(it.controller_endpoint, body.direction)
     _check_source(body.source_type, body.stream_url)
     if db.query(Camera).filter(Camera.code == body.code).first():
         raise HTTPException(409, f"Mã camera '{body.code}' đã tồn tại")
@@ -197,7 +200,7 @@ async def mjpeg(cid: int, ticket: str = Query(...)):
     rt = manager.get(cam.intersection_id)
     p = rt.pipelines.get(cam.direction) if rt else None
     if not p or not p.camera or not p.camera.real:
-        raise HTTPException(409, "Camera này không phải nguồn video thực (SIMULATED được render trên client)")
+        raise HTTPException(409, "Camera chưa có luồng video (đã tắt hoặc chưa được nạp)")
     src = p.camera.real
 
     async def gen():

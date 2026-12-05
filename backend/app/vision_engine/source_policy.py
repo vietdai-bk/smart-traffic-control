@@ -7,6 +7,7 @@ trỏ camera tới file nhạy cảm hoặc dịch vụ nội bộ (vd. metadata
 - Không cho host là loopback, link-local (gồm metadata cloud), multicast, 0.0.0.0. Dải LAN riêng (10/8,
   192.168/16…) VẪN được phép vì camera thật thường nằm ở đó.
 - FILE: đường dẫn phải nằm trong một thư mục cho phép (STCS_CAMERA_FILE_DIRS, mặc định backend/data/videos).
+- TRAFFICSIM: trafficsim://host:port/Cam_X, host phải nằm trong STCS_TRAFFICSIM_HOSTS (mặc định chỉ máy này).
 """
 from __future__ import annotations
 
@@ -51,7 +52,18 @@ def _check_host(host: str) -> None:
 
 
 def validate_source(source_type: str, stream_url: str) -> None:
-    if source_type == "SIMULATED":
+    if source_type == "TRAFFICSIM":
+        from app.core.config import settings
+        from app.vision_engine.trafficsim import parse_url
+
+        try:
+            host, _, cam = parse_url(stream_url)
+        except ValueError as exc:
+            raise SourceNotAllowed(str(exc)) from None
+        if not cam:
+            raise SourceNotAllowed("Thiếu tên camera, ví dụ trafficsim://127.0.0.1:9000/Cam_N")
+        if host not in settings.trafficsim_hosts:
+            raise SourceNotAllowed(f"Host TrafficSim {host} chưa được cho phép (STCS_TRAFFICSIM_HOSTS)")
         return
     url = (stream_url or "").strip()
     if source_type == "FILE":

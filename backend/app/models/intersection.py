@@ -21,7 +21,7 @@ class Intersection(Base):
     longitude: Mapped[float] = mapped_column(Float, default=0.0)
     ns_road: Mapped[str] = mapped_column(String(80), default="Trục Bắc–Nam")
     ew_road: Mapped[str] = mapped_column(String(80), default="Trục Đông–Tây")
-    lanes_per_approach: Mapped[int] = mapped_column(Integer, default=3)
+    lanes_per_approach: Mapped[int] = mapped_column(Integer, default=2)
 
     # Kế hoạch đèn chuẩn & ràng buộc an toàn (FR18)
     default_mode: Mapped[str] = mapped_column(String(16), default="AUTO")
@@ -45,8 +45,8 @@ class Intersection(Base):
     base_demand_ns: Mapped[int] = mapped_column(Integer, default=900)
     base_demand_ew: Mapped[int] = mapped_column(Integer, default=700)
 
-    controller_endpoint: Mapped[str] = mapped_column(String(160), default="sim://tsc")
-    controller_model: Mapped[str] = mapped_column(String(80), default="STCS-SimTSC v2")
+    controller_endpoint: Mapped[str] = mapped_column(String(160), default="trafficsim://127.0.0.1:9000")
+    controller_model: Mapped[str] = mapped_column(String(80), default="TrafficSim (Unity)")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
@@ -65,7 +65,7 @@ class Camera(Base):
     name: Mapped[str] = mapped_column(String(160))
     intersection_id: Mapped[int] = mapped_column(ForeignKey("intersections.id", ondelete="CASCADE"), index=True)
     direction: Mapped[str] = mapped_column(String(8))  # NORTH | SOUTH | EAST | WEST
-    source_type: Mapped[str] = mapped_column(String(16), default="SIMULATED")  # SIMULATED | RTSP | HTTP | FILE
+    source_type: Mapped[str] = mapped_column(String(16), default="TRAFFICSIM")  # TRAFFICSIM | RTSP | HTTP | FILE
     stream_url: Mapped[str] = mapped_column(String(255), default="")
     resolution: Mapped[str] = mapped_column(String(16), default="1280x720")
     target_fps: Mapped[int] = mapped_column(Integer, default=15)

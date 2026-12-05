@@ -1,4 +1,4 @@
-import { Cctv, FlaskConical, Grid2x2, Square } from "lucide-react";
+import { Cctv, Grid2x2, Square } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AdaptivePlanCard } from "@/components/live/AdaptivePlanCard";
 import { AlertsPanel } from "@/components/live/AlertsPanel";
@@ -8,11 +8,8 @@ import { InsightPanel } from "@/components/live/InsightPanel";
 import { IntersectionTwin } from "@/components/live/IntersectionTwin";
 import { LlmSupervisorCard } from "@/components/live/LlmSupervisorCard";
 import { SignalControlPanel } from "@/components/live/SignalControlPanel";
-import { SimulationTools, activeSimCount } from "@/components/live/SimulationTools";
-import { Drawer } from "@/components/ui/Drawer";
 import { Toggle } from "@/components/ui/Form";
-import { Button, Panel, Segmented, Spinner } from "@/components/ui/primitives";
-import { useAuth } from "@/context/AuthContext";
+import { Panel, Segmented, Spinner } from "@/components/ui/primitives";
 import { useLive } from "@/context/LiveContext";
 import { api } from "@/lib/api";
 import { DIRECTIONS, DIR_LABEL, LEVEL_COLOR, LEVEL_LABEL, fmtInt } from "@/lib/format";
@@ -58,7 +55,6 @@ function KpiStrip({ s }: { s: Snapshot }) {
  */
 export default function CommandCenterPage() {
   const { snapshot, selectedId, status } = useLive();
-  const { can } = useAuth();
   const [intersections, setIntersections] = useState<Intersection[]>([]);
   const device = useDevice();
   // Adaptive: điện thoại mặc định xem 1 camera (đỡ băng thông & dễ nhìn), máy lớn xem lưới 2×2
@@ -69,7 +65,6 @@ export default function CommandCenterPage() {
   const [focus, setFocus] = useState<Direction>("NORTH");
   const [showBoxes, setShowBoxes] = useState(true);
   const [showRoi, setShowRoi] = useState(true);
-  const [simOpen, setSimOpen] = useState(false);
 
   useEffect(() => {
     api.get<Intersection[]>("/intersections").then(setIntersections).catch(() => undefined);
@@ -81,7 +76,6 @@ export default function CommandCenterPage() {
   if (!snap) return <Spinner label={status === "open" ? "Đang nhận dữ liệu nút giao…" : "Đang kết nối luồng dữ liệu thời gian thực…"} />;
 
   const dirs = layout === "grid" ? DIRECTIONS : [focus];
-  const sims = activeSimCount(snap);
 
   return (
     <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_400px] 2xl:grid-cols-[minmax(0,1fr)_440px]">
@@ -108,11 +102,6 @@ export default function CommandCenterPage() {
                   { id: "single", label: <Square className="h-3.5 w-3.5" aria-label="Một hướng" /> },
                 ]}
               />}
-              {can("sim:control") && (
-                <Button size="sm" variant={sims ? "warn" : "secondary"} icon={<FlaskConical className="h-3.5 w-3.5" />} onClick={() => setSimOpen(true)}>
-                  Giả lập{sims ? ` (${sims})` : ""}
-                </Button>
-              )}
             </div>
           }
           bodyClassName="p-2.5"
@@ -152,7 +141,7 @@ export default function CommandCenterPage() {
       <aside className="space-y-3 xl:sticky xl:top-[calc(var(--header-h,57px)+12px)] xl:max-h-[calc(100vh-var(--header-h,57px)-24px)] xl:overflow-y-auto xl:pb-1 xl:pr-1">
         {/* Điều khiển đèn đặt trên cùng: thao tác khẩn cấp không được nằm dưới mép màn hình */}
         <SignalControlPanel snap={snap} />
-        <Panel title="Mô phỏng nút giao" bodyClassName="grid-bg p-2 flex items-center justify-center">
+        <Panel title="Sơ đồ nút giao" bodyClassName="grid-bg p-2 flex items-center justify-center">
           <div className="aspect-square w-full max-w-[360px]">
             <IntersectionTwin snap={snap} nsRoad={info?.ns_road ?? "Trục Bắc–Nam"} ewRoad={info?.ew_road ?? "Trục Đông–Tây"} />
           </div>
@@ -160,14 +149,6 @@ export default function CommandCenterPage() {
         <AlertsPanel intersectionId={selectedId} />
       </aside>
 
-      <Drawer
-        open={simOpen}
-        onClose={() => setSimOpen(false)}
-        title="Giả lập tình huống giao thông"
-        icon={<FlaskConical className="h-4 w-4 text-warn" />}
-      >
-        <SimulationTools snap={snap} />
-      </Drawer>
     </div>
   );
 }

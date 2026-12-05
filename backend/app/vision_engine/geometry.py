@@ -1,7 +1,12 @@
-"""Hiệu chuẩn camera (phối cảnh mặt đường) — dùng chung cho simulator, phân tích mật độ và frontend.
+"""Hiệu chuẩn camera (phối cảnh mặt đường) — dùng cho tracker (quy đổi đáy hộp sang mét), ROI mặc định và frontend.
 
 Camera gắn trên cần vươn, nhìn ngược chiều dòng xe đang tiến vào nút giao: xe đi từ xa (trên khung hình) về gần
 (dưới khung hình), vạch dừng nằm ở `stop_y`. Toạ độ ảnh chuẩn hoá [0, 1].
+
+Giá trị mặc định khớp camera của TrafficSim (IntersectionConfig.cs: cao 8 m, cúi 35°, FOV dọc 65°, 16:9, lùi 4 m về
+phía tâm ngã tư so với vạch dừng, đặt trên tim đường). Với camera pinhole đó công thức dưới đây là chính xác:
+cam_offset = 4 m (lùi), d0 = h·tan(35°) = 5.6 m, y_horizon = -0.0498, stop_y = 0.925, fx = 0.539. Làn xe vào nằm bên trái
+tim đường (`road_center_m` = -lanes·lane_width/2).
 
     y(dist)  = y_h + A / (cam_offset + dist + d0)
     x(lat)   = 0.5 + lat · fx / (cam_offset + dist + d0)
@@ -19,13 +24,18 @@ VISIBLE_NEAR_M = -8.0
 
 @dataclass(frozen=True)
 class CameraCalibration:
-    lanes: int = 3
+    lanes: int = 2
     lane_width: float = 3.5
-    y_horizon: float = 0.12
-    stop_y: float = 0.80
-    d0: float = 20.0
-    cam_offset: float = 12.0
-    fx: float = 1.89
+    y_horizon: float = -0.0498
+    stop_y: float = 0.9253
+    d0: float = 5.6
+    cam_offset: float = 4.0
+    fx: float = 0.539
+    road_center_m: float | None = None  # None = các làn vào nằm sát bên trái tim đường (như TrafficSim)
+
+    @property
+    def center(self) -> float:
+        return -self.half_road if self.road_center_m is None else self.road_center_m
 
     @property
     def A(self) -> float:
@@ -71,17 +81,17 @@ class CameraCalibration:
 
     def roi_polygon(self, roi_length_m: float) -> list[list[float]]:
         far = roi_length_m
-        hr = self.half_road
+        lo, hi = self.center - self.half_road, self.center + self.half_road
         return [
-            [round(self.x_of(-hr, far), 4), round(self.y_of(far), 4)],
-            [round(self.x_of(hr, far), 4), round(self.y_of(far), 4)],
-            [round(self.x_of(hr, 0.0), 4), round(self.y_of(0.0), 4)],
-            [round(self.x_of(-hr, 0.0), 4), round(self.y_of(0.0), 4)],
+            [round(self.x_of(lo, far), 4), round(self.y_of(far), 4)],
+            [round(self.x_of(hi, far), 4), round(self.y_of(far), 4)],
+            [round(self.x_of(hi, 0.0), 4), round(self.y_of(0.0), 4)],
+            [round(self.x_of(lo, 0.0), 4), round(self.y_of(0.0), 4)],
         ]
 
     def counting_line(self) -> list[list[float]]:
-        hr = self.half_road
-        return [[round(self.x_of(-hr, 0.0), 4), self.stop_y], [round(self.x_of(hr, 0.0), 4), self.stop_y]]
+        lo, hi = self.center - self.half_road, self.center + self.half_road
+        return [[round(self.x_of(lo, 0.0), 4), self.stop_y], [round(self.x_of(hi, 0.0), 4), self.stop_y]]
 
     def to_dict(self) -> dict:
         return {

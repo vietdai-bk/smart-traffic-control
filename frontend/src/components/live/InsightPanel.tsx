@@ -5,8 +5,6 @@ import { INTERVAL_LABEL, fmtTime } from "@/lib/format";
 import type { Snapshot } from "@/lib/types";
 import { Panel, Segmented, Stat } from "../ui/primitives";
 
-const pct = (v: number | null | undefined) => (v == null ? "—" : (v * 100).toFixed(1));
-
 /** US05-T04: hiệu suất nhận diện thực tế. */
 function DetectionStats({ snap }: { snap: Snapshot | null }) {
   const d = snap?.detection;
@@ -14,22 +12,18 @@ function DetectionStats({ snap }: { snap: Snapshot | null }) {
     <div className="p-3.5">
       <div className="num mb-3 flex items-center justify-between text-2xs text-ink-mute">
         <span>Mô hình thị giác máy tính: <strong className="font-bold text-ink">{d?.model ?? "—"}</strong></span>
-        <span className="rounded bg-panel px-1.5 py-0.5 font-bold text-auto">YOLOv8 Edge</span>
+        <span className={`rounded bg-panel px-1.5 py-0.5 font-bold ${snap?.sim.connected ? "text-go" : "text-stop"}`} title={snap?.sim.error ?? undefined}>
+          TrafficSim {snap?.sim.endpoint ?? ""} · {snap?.sim.connected ? "đã kết nối" : "chưa kết nối"}
+        </span>
       </div>
       <div className="grid grid-cols-3 gap-2.5">
         <Stat className="rounded-ctl border border-line/70 bg-panel/30 p-2" label="Suy luận" value={d?.inference_ms == null ? "—" : d.inference_ms.toFixed(2)} unit="ms" />
         <Stat className="rounded-ctl border border-line/70 bg-panel/30 p-2" label="FPS xử lý" value={d?.fps.toFixed(1) ?? "—"} unit="fps" />
         <Stat className="rounded-ctl border border-line/70 bg-panel/30 p-2" label="Pipeline tick" value={snap?.tick_ms.toFixed(2) ?? "—"} unit="ms" />
-        <Stat className="rounded-ctl border border-line/70 bg-panel/30 p-2" label="Precision" value={pct(d?.precision)} unit="%" />
-        <Stat className="rounded-ctl border border-line/70 bg-panel/30 p-2" label="Recall" value={pct(d?.recall)} unit="%" />
-        <Stat className="rounded-ctl border border-line/70 bg-panel/30 p-2" label="F1-Score" value={pct(d?.f1)} unit="%" />
         <Stat className="rounded-ctl border border-line/70 bg-panel/30 p-2" label="Độ tin cậy TB" value={d?.avg_confidence == null ? "—" : d.avg_confidence.toFixed(2)} />
-        <Stat className="rounded-ctl border border-line/70 bg-panel/30 p-2" label="Đúng phân loại" value={pct(d?.class_accuracy)} unit="%" />
         <Stat className="rounded-ctl border border-line/70 bg-panel/30 p-2" label="Xe trong ROI" value={snap?.kpi.vehicles_in_roi ?? "—"} unit="xe" />
+        <Stat className="rounded-ctl border border-line/70 bg-panel/30 p-2" label="Pha đèn trong sim" value={snap?.sim.phase ?? "—"} />
       </div>
-      <p className="mt-3 text-2xs leading-relaxed text-ink-mute">
-        Precision/Recall đo trên cửa sổ ~10 s bằng cách so khớp IoU ≥ 0.5 giữa bounding box AI và ground truth của luồng mô phỏng; đối tượng nhỏ ở xa chân trời được tự động lọc theo chuẩn đánh giá.
-      </p>
     </div>
   );
 }

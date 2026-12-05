@@ -8,7 +8,7 @@ import { ROLE_COLOR } from "@/lib/permissions";
 
 const DEMO = [
   { username: "admin", password: "admin123", role: "ADMIN", title: "Quản trị viên", can: "Toàn quyền: cấu hình nút giao, camera, tài khoản, nhật ký" },
-  { username: "operator", password: "operator123", role: "OPERATOR", title: "Người vận hành", can: "Điều khiển đèn, chuyển chế độ, xác nhận cảnh báo, giả lập sự cố" },
+  { username: "operator", password: "operator123", role: "OPERATOR", title: "Người vận hành", can: "Điều khiển đèn, chuyển chế độ, xác nhận cảnh báo" },
   { username: "manager", password: "manager123", role: "MANAGER", title: "Người quản lý", can: "Xem giám sát, thống kê, đánh giá hiệu quả, nhật ký (chỉ đọc)" },
 ];
 

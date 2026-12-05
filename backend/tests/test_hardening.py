@@ -66,7 +66,10 @@ def test_allowed_sources(tmp_path, monkeypatch):
     validate_source("RTSP", "rtsp://192.168.1.10:554/stream1")
     validate_source("HTTP", "http://10.0.0.5/mjpg")
     validate_source("FILE", str(tmp_path / "clip.mp4"))
-    validate_source("SIMULATED", "rtsp://127.0.0.1/whatever")
+    validate_source("TRAFFICSIM", "trafficsim://127.0.0.1:9000/Cam_N")
+    for bad in ("trafficsim://10.0.0.9:9000/Cam_N", "trafficsim://127.0.0.1:9000", "rtsp://127.0.0.1/x"):
+        with pytest.raises(SourceNotAllowed):
+            validate_source("TRAFFICSIM", bad)
     with pytest.raises(SourceNotAllowed):
         validate_source("FILE", str(tmp_path / ".." / "escape.mp4"))
 

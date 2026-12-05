@@ -1,19 +1,19 @@
 """Camera Stream Manager (US03): kết nối nguồn camera, đo FPS/bitrate, trạng thái kết nối, tự động kết nối lại.
 
 Nguồn hỗ trợ:
-* SIMULATED — luồng tổng hợp từ TrafficSimulator (render phía client trên canvas).
-* RTSP / HTTP / FILE — đọc bằng OpenCV trong thread riêng, suy luận YOLO (nếu có), phát MJPEG đã chú thích.
+* TRAFFICSIM — camera của app mô phỏng TrafficSim (app.vision_engine.trafficsim), YOLO chạy theo lô 4 camera.
+* RTSP / HTTP / FILE — đọc bằng OpenCV trong thread riêng, suy luận YOLO, phát MJPEG đã chú thích.
 """
 from __future__ import annotations
 
 import logging
-import random
 import threading
 import time
 from dataclasses import dataclass
 
 from app.core.config import settings
-from app.vision_engine.detector import Detection, YoloDetector, yolo_available
+from app.vision_engine.detector import Detection, DetectionMetrics, YoloDetector, load_detector
+from app.vision_engine.trafficsim import SimCameraSource
 
 log = logging.getLogger("stcs.stream")
 
@@ -46,10 +46,8 @@ class CameraStream:
     def __init__(self, info: CameraInfo, frame_hz: float) -> None:
         self.info = info
         self.frame_hz = frame_hz
-        self.rng = random.Random(info.id)
         self.status = CONNECTING
         self.connected = False
-        self.fault: str | None = None  # DISCONNECT | DEGRADE
         self.fps = 0.0
         self.frame_no = 0
         self.last_frame_at = 0.0
@@ -58,12 +56,18 @@ class CameraStream:
         self.next_reconnect_at = 0.0
         self.error: str | None = None
         self.bitrate_kbps = 0.0
-        self.latency_ms = 0.0
-        self._last_ts: float | None = None
-        self.real: OpenCVSource | None = None
-        if info.source_type != "SIMULATED" and info.is_enabled:
-            self.real = OpenCVSource(info)
+        self.latency_ms: float | None = None
+        self.real: OpenCVSource | SimCameraSource | None = None
+        if info.is_enabled:
+            try:
+                self.real = SimCameraSource(info.stream_url) if info.source_type == "TRAFFICSIM" else OpenCVSource(info)
+            except ValueError as exc:
+                self.error = str(exc)
         self._try_connect(time.time())
+
+    @property
+    def metrics(self) -> DetectionMetrics | None:
+        return self.real.metrics if self.real is not None else None
 
     # ------------------------------------------------------------- connection
     def _try_connect(self, now: float) -> bool:
@@ -71,22 +75,15 @@ class CameraStream:
             self.connected = False
             self.error = "Camera đã bị vô hiệu hoá"
             return False
-        if self.info.source_type == "SIMULATED":
-            ok = self.fault != "DISCONNECT"
-            if not ok:
-                self.error = "Không phản hồi RTSP DESCRIBE (timeout 3000 ms)"
-        else:
-            ok = self.real is not None and self.real.start()
-            if not ok:
-                self.error = self.real.error if self.real else "Nguồn không hợp lệ"
+        ok = self.real is not None and self.real.start()
         if ok:
             self.connected = True
             self.connected_since = now
             self.reconnect_attempts = 0
             self.error = None
             self.last_frame_at = now
-            self._last_ts = None
         else:
+            self.error = (self.real.error if self.real else self.error) or "Nguồn không hợp lệ"
             self.connected = False
             self.reconnect_attempts += 1
             delay = min(settings.reconnect_base_s * (2 ** (self.reconnect_attempts - 1)), settings.reconnect_max_s)
@@ -100,27 +97,6 @@ class CameraStream:
         self.connected = False
         self._try_connect(time.time())
 
-    def inject_fault(self, fault: str | None) -> None:
-        self.fault = fault
-        if fault == "DISCONNECT":
-            self.connected = False
-            self.error = "Mất tín hiệu video (RTSP session timeout)"
-            self.next_reconnect_at = time.time() + settings.reconnect_base_s
-        elif fault is None and not self.connected:
-            self.next_reconnect_at = 0.0  # thử lại ngay
-
-    def _mark_frame(self, now: float) -> None:
-        self.frame_no += 1
-        if self._last_ts is not None:
-            inst = 1.0 / max(now - self._last_ts, 1e-3)
-            self.fps = 0.85 * self.fps + 0.15 * inst if self.fps else inst
-        self._last_ts = now
-        self.last_frame_at = now
-        w, h = self._res()
-        bpp = 0.085 if self.fault != "DEGRADE" else 0.03
-        self.bitrate_kbps = w * h * max(self.fps, 0.1) * bpp / 1000.0 * self.rng.uniform(0.92, 1.08)
-        self.latency_ms = self.rng.uniform(38, 70) if self.fault != "DEGRADE" else self.rng.uniform(250, 600)
-
     def _res(self) -> tuple[int, int]:
         try:
             w, h = self.info.resolution.lower().split("x")
@@ -129,20 +105,6 @@ class CameraStream:
             return 1280, 720
 
     # ------------------------------------------------------------- read
-    def read_simulated(self, objects_fn, now: float) -> list[dict] | None:
-        if not self.connected:
-            if now >= self.next_reconnect_at:
-                self._try_connect(now)
-            if not self.connected:
-                return None
-        if self.fault == "DISCONNECT":
-            self.connected = False
-            return None
-        if self.fault == "DEGRADE" and self.rng.random() < 0.68:
-            return None
-        self._mark_frame(now)
-        return objects_fn()
-
     def read_real(self, now: float) -> list[Detection] | None:
         src = self.real
         if src is None:
@@ -152,14 +114,18 @@ class CameraStream:
             if now >= self.next_reconnect_at:
                 self._try_connect(now)
             return None
+        if not self.connected:
+            self._try_connect(now)
         frame_no, dets, fps = src.poll()
         if frame_no is None or frame_no == self.frame_no:
             return None
-        self.frame_no = frame_no - 1
-        self._mark_frame(now)
-        self.fps = fps or self.fps
-        if self.fault == "DISCONNECT":
-            return None
+        self.frame_no = frame_no
+        self.last_frame_at = now
+        self.fps = fps
+        if isinstance(src, SimCameraSource):
+            self.bitrate_kbps, self.latency_ms, res = src.stats()
+            if res:
+                self.info.resolution = res
         return dets
 
     def evaluate(self, now: float) -> str:
@@ -169,16 +135,16 @@ class CameraStream:
         elif not self.connected or now - self.last_frame_at > settings.camera_timeout_s:
             if self.connected and now - self.last_frame_at > settings.camera_timeout_s:
                 self.connected = False
-                self.error = self.error or "Không nhận được khung hình (timeout)"
+                self.error = (self.real.error if self.real else None) or "Không nhận được khung hình (timeout)"
                 self.next_reconnect_at = now + settings.reconnect_base_s
+            elif not self.connected and self.real is not None:
+                self.error = self.real.error or self.error
             self.status = OFFLINE
-        elif self.fault == "DEGRADE" or (self.frame_no > 20 and self.fps < 0.6 * expected):
+        elif self.frame_no > 20 and self.fps < 0.6 * expected:
             self.status = DEGRADED
         else:
             self.status = ONLINE
-        if self.status != OFFLINE:
-            self.fps = self.fps if now - self.last_frame_at < 1.0 else self.fps * 0.8
-        else:
+        if self.status == OFFLINE:
             self.fps = 0.0
             self.bitrate_kbps = 0.0
         return self.status
@@ -196,14 +162,12 @@ class CameraStream:
             "target_fps": self.info.target_fps,
             "resolution": f"{w}x{h}",
             "bitrate_kbps": round(self.bitrate_kbps),
-            "latency_ms": round(self.latency_ms),
+            "latency_ms": None if self.latency_ms is None else round(self.latency_ms),
             "frame_no": self.frame_no,
-            "fault": self.fault,
             "error": self.error,
             "reconnect_attempts": self.reconnect_attempts,
             "next_reconnect_in": round(max(0.0, self.next_reconnect_at - now), 1) if not self.connected else None,
             "uptime_s": round(now - self.connected_since) if self.connected and self.connected_since else 0,
-            "mjpeg": self.info.source_type != "SIMULATED",
         }
 
     def close(self) -> None:
@@ -240,11 +204,8 @@ class OpenCVSource:
             self.error = f"Không mở được nguồn {self.info.source_type}: {self.info.stream_url}"
             cap.release()
             return False
-        if self.detector is None and yolo_available():
-            try:
-                self.detector = YoloDetector()
-            except Exception as exc:  # pragma: no cover - phụ thuộc môi trường
-                log.warning("Không nạp được YOLO: %s", exc)
+        if self.detector is None:
+            self.detector, _ = load_detector()
         self._stop.clear()
         self.running = True
         self._thread = threading.Thread(target=self._loop, args=(cap,), daemon=True, name=f"cam-{self.info.code}")
@@ -295,6 +256,10 @@ class OpenCVSource:
                 time.sleep(interval)
         cap.release()
         self.running = False
+
+    @property
+    def metrics(self) -> DetectionMetrics | None:
+        return self.detector.metrics if self.detector is not None else None
 
     def poll(self) -> tuple[int | None, list[Detection], float]:
         with self._lock:

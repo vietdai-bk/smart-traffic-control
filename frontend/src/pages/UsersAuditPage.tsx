@@ -20,7 +20,6 @@ const PERM_LABEL: Record<string, string> = {
   "alerts:ack": "Xác nhận cảnh báo, đóng sự cố",
   "signal:control": "Điều khiển đèn tín hiệu",
   "signal:mode": "Chuyển chế độ, khôi phục FAILSAFE",
-  "sim:control": "Công cụ giả lập tình huống",
   "config:view": "Xem cấu hình",
   "config:manage": "Quản lý nút giao & camera",
   "users:manage": "Quản lý tài khoản",

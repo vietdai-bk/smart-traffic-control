@@ -213,6 +213,11 @@ class CongestionMonitor:
         else:
             escalate_alert(st.alert_id, level, title, msg + " (đã giảm mức)", density, queue_m)
 
+    def clear(self, direction: str, note: str) -> None:
+        st = self.state.pop(direction, None)
+        if st and st.alert_id:
+            resolve_alert(st.alert_id, note)
+
     def reset(self) -> None:
         for st in self.state.values():
             if st.alert_id:

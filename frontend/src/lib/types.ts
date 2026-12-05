@@ -27,7 +27,7 @@ export interface Camera {
   code: string;
   name: string;
   direction: Direction;
-  source_type: "SIMULATED" | "RTSP" | "HTTP" | "FILE";
+  source_type: "TRAFFICSIM" | "RTSP" | "HTTP" | "FILE";
   stream_url: string;
   resolution: string;
   target_fps: number;
@@ -66,8 +66,6 @@ export interface Intersection {
   density_medium: number;
   density_high: number;
   alert_hold_s: number;
-  base_demand_ns: number;
-  base_demand_ew: number;
   controller_endpoint: string;
   controller_model: string;
   is_active: boolean;
@@ -122,14 +120,12 @@ export interface CameraLive {
   target_fps: number;
   resolution: string;
   bitrate_kbps: number;
-  latency_ms: number;
+  latency_ms: number | null;
   frame_no: number;
-  fault: string | null;
   error: string | null;
   reconnect_attempts: number;
   next_reconnect_in: number | null;
   uptime_s: number;
-  mjpeg: boolean;
 }
 
 export interface DetectionSummary {
@@ -231,13 +227,14 @@ export interface Snapshot {
     today_total: number;
   };
   detection: DetectionSummary & { model: string; fps: number };
+  /** Kết nối tới app TrafficSim (nguồn camera + đèn) */
   sim: {
-    scenario: string;
-    scenario_label: string;
-    tod_factor: number;
-    surges: Partial<Record<Direction, { multiplier: number; remaining: number | null }>>;
-    vehicles: Record<Direction, number>;
-    pending: Record<Direction, number>;
+    endpoint: string;
+    connected: boolean;
+    error: string | null;
+    phase: string | null;
+    mode: string | null;
+    sim_time: number | null;
     vision_fault: boolean;
     controller_fault: string | null;
   };
@@ -246,8 +243,6 @@ export interface Snapshot {
   tick_ms: number;
 }
 
-/** [x1, y1, x2, y2, clsIdx, colorIdx, brake, objectId] */
-export type FrameObject = [number, number, number, number, number, number, number, number];
 /** [trackId, x1, y1, x2, y2, clsIdx, conf, stopped] */
 export type FrameTrack = [number, number, number, number, number, number, number, number];
 
@@ -255,7 +250,7 @@ export interface FramesMessage {
   type: "frames";
   intersection_id: number;
   ts: number;
-  cameras: Record<Direction, { status: CamStatus; frame_no: number; objects: FrameObject[]; tracks: FrameTrack[]; signal: HeadColor }>;
+  cameras: Record<Direction, { status: CamStatus; frame_no: number; tracks: FrameTrack[]; signal: HeadColor }>;
 }
 
 export interface IntersectionSummary {

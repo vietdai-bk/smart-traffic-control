@@ -6,7 +6,6 @@ export type Perm =
   | "alerts:ack"
   | "signal:control"
   | "signal:mode"
-  | "sim:control"
   | "config:view"
   | "config:manage"
   | "users:manage"
