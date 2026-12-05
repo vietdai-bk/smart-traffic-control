@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import struct
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
@@ -18,6 +19,7 @@ from app.core.tickets import ws_purpose
 from app.db.session import SessionLocal
 from app.models.user import User
 from app.services.manager import manager
+from app.vision_engine import trafficsim
 
 log = logging.getLogger("stcs.ws")
 router = APIRouter()
@@ -29,6 +31,42 @@ def _still_valid(uid: int, tv: int, role: str) -> bool:
     with SessionLocal() as db:
         u = db.get(User, uid)
         return bool(u and u.is_active and u.token_version == tv and u.role == role)
+
+
+@router.websocket("/ws/edge")
+async def edge(ws: WebSocket):
+    """Edge agent (máy chạy TrafficSim + YOLO) đẩy kết quả lên, server trả lệnh đèn. Xác thực: Bearer STCS_EDGE_TOKEN.
+    Mỗi tin nhị phân: uint32 big-endian độ dài JSON + JSON + các JPEG nối liền (độ dài ghi trong JSON)."""
+    if not trafficsim.edge_authorized(ws.headers.get("authorization")):
+        await ws.close(code=1008)
+        return
+    await ws.accept()
+    links: dict[str, trafficsim.EdgeLink] = {}
+    try:
+        while True:
+            data = await ws.receive_bytes()
+            (n,) = struct.unpack(">I", data[:4])
+            msg = json.loads(data[4:4 + n])
+            label = str(msg.get("sim"))
+            link = links.get(label) or trafficsim.edge_link(label)
+            if link is None:
+                await ws.close(code=1008, reason=f"TrafficSim {label} không được phép")
+                return
+            if label not in links:
+                links[label] = link
+                log.info("Edge agent đẩy dữ liệu TrafficSim %s", label)
+            link.ingest(msg, data[4 + n:])
+            target = link.take_target()
+            if target:
+                await ws.send_text(json.dumps({"sim": label, "target": target}))
+    except WebSocketDisconnect:
+        pass
+    except Exception as exc:  # tin hỏng từ edge: đóng kết nối, edge tự nối lại
+        log.warning("Edge agent gửi dữ liệu lỗi: %s", exc)
+        await ws.close(code=1003)
+    finally:
+        for link in links.values():
+            link.edge_gone()
 
 
 @router.websocket("/ws/live")

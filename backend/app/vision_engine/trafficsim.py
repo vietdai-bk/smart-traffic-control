@@ -6,11 +6,15 @@ Runtime (vòng 10 Hz) chỉ đọc kết quả mới nhất, không bao giờ ch
 
 Sim chưa chạy → `connected=False`: camera OFFLINE, không có số liệu, bộ điều khiển đèn mất kết nối.
 
+Chế độ edge (STCS_EDGE_TOKEN, web trên cloud): server dùng `EdgeLink` — cùng giao diện nhưng dữ liệu do edge agent ở
+máy chạy sim đẩy lên qua WebSocket /ws/edge (scripts/edge_agent.py); lệnh đèn đi ngược lại trên cùng kết nối.
+
 URL: trafficsim://127.0.0.1:9000/Cam_N (camera) và trafficsim://127.0.0.1:9000 (bộ điều khiển đèn).
 Giao thức: 4 byte độ dài (uint32 big-endian) + payload; lệnh là JSON; get_frames trả header JSON rồi N ảnh JPEG.
 """
 from __future__ import annotations
 
+import hmac
 import json
 import logging
 import socket
@@ -21,6 +25,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 from app.control_engine.adapter import Ack, TrafficSignalControllerAdapter
+from app.core.config import settings
 from app.control_engine.phases import Color
 from app.vision_engine.detector import Detection, DetectionMetrics, load_detector
 
@@ -246,13 +251,113 @@ class SimLink:
         return msg
 
 
+class _EdgeMetrics:
+    """Chỉ số YOLO do edge agent tính sẵn (cùng `summary()` với DetectionMetrics)."""
+
+    def __init__(self) -> None:
+        self.data: dict = {}
+
+    def summary(self) -> dict:
+        return dict(self.data)
+
+
+class _EdgeDetector:
+    def __init__(self, name: str) -> None:
+        self.name, self.metrics = name, _EdgeMetrics()
+
+
+class EdgeLink(SimLink):
+    """Sim ở máy khác (sau NAT): không tự kết nối, chỉ nhận kết quả edge agent đẩy lên qua /ws/edge."""
+
+    def __init__(self, host: str, port: int) -> None:
+        self._up = False
+        super().__init__(host, port)
+        self.error = f"Chưa có edge agent đẩy dữ liệu TrafficSim {self.label} lên — chạy scripts/edge_agent.py ở máy chạy sim"
+
+    @property
+    def connected(self) -> bool:  # type: ignore[override]
+        return self._up and time.time() - self.last_ok_at < STALE_S
+
+    @connected.setter
+    def connected(self, value: bool) -> None:
+        self._up = value
+
+    def acquire(self) -> None:
+        with self._lock:
+            self._users += 1
+
+    def release(self) -> None:
+        with self._lock:
+            self._users = max(0, self._users - 1)
+
+    def ingest(self, msg: dict, blob: bytes) -> None:
+        """Một lượt từ edge: trạng thái sim + khung mới của từng camera (JPEG nối liền trong `blob`)."""
+        now = time.time()
+        self.rtt_ms, self.state = msg.get("rtt_ms"), msg.get("state") or {}
+        self.error, self.detector_error, self.vision_error = msg.get("error"), msg.get("detector_error"), msg.get("vision_error")
+        model = msg.get("model")
+        if not model:
+            self.detector = None
+        elif self.detector is None or self.detector.name != model:
+            self.detector = _EdgeDetector(model)
+        if self.detector is not None:
+            self.detector.metrics.data = msg.get("metrics") or {}
+        off = 0
+        with self._lock:
+            for f in msg.get("frames", []):
+                cf = self._frames.setdefault(str(f["camera"]), CamFrame())
+                cf.frame_no, cf.fps, cf.kbps = int(f["frame_no"]), float(f["fps"]), float(f["kbps"])
+                cf.width, cf.height, cf.at = int(f["width"]), int(f["height"]), now
+                cf.dets = [Detection((d[0], d[1], d[2], d[3]), str(d[4]), float(d[5])) for d in f["dets"]]
+                n = int(f.get("jpeg_len", 0))
+                if n:
+                    cf.jpeg, off = blob[off:off + n], off + n
+        if msg.get("connected"):
+            self.last_ok_at = now
+        self._up = bool(msg.get("connected"))
+
+    def take_target(self) -> str | None:
+        """Lệnh đèn cần gửi xuống edge (chỉ khi thay đổi hoặc edge vừa kết nối lại)."""
+        with self._lock:
+            if not self._target_dirty:
+                return None
+            self._target_dirty = False
+            return self._target
+
+    def edge_gone(self) -> None:
+        self._up = False
+        self.error = f"Edge agent của TrafficSim {self.label} đã ngắt kết nối"
+        with self._lock:
+            self._target_dirty = self._target is not None  # edge kết nối lại → gửi lại lệnh đèn
+
+
 _links: dict[tuple[str, int], SimLink] = {}
 _links_lock = threading.Lock()
 
 
 def get_link(host: str, port: int) -> SimLink:
     with _links_lock:
-        return _links.setdefault((host, port), SimLink(host, port))
+        link = _links.get((host, port))
+        if link is None:
+            link = _links[(host, port)] = (EdgeLink if settings.edge_token else SimLink)(host, port)
+        return link
+
+
+def edge_authorized(header: str | None) -> bool:
+    token = settings.edge_token
+    return bool(token) and hmac.compare_digest((header or "").encode(), f"Bearer {token}".encode())
+
+
+def edge_link(label: str) -> EdgeLink | None:
+    """"127.0.0.1:9000" do edge gửi lên → EdgeLink của nút giao dùng sim đó (host phải nằm trong danh sách cho phép)."""
+    try:
+        host, port, _ = parse_url(f"trafficsim://{label}")
+    except ValueError:
+        return None
+    if host not in settings.trafficsim_hosts:
+        return None
+    link = get_link(host, port)
+    return link if isinstance(link, EdgeLink) else None
 
 
 class SimCameraSource:

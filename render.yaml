@@ -33,5 +33,9 @@ services:
         sync: false
       - key: GROQ_API_KEY
         sync: false
+      # TrafficSim + YOLO chạy ở máy có GPU; edge agent ở máy đó đẩy dữ liệu lên /ws/edge bằng khoá này:
+      #   STCS_EDGE_TOKEN=<khoá> python -m scripts.edge_agent --server wss://<app>.onrender.com --sim 127.0.0.1:9000
+      - key: STCS_EDGE_TOKEN
+        generateValue: true
       - key: STCS_LLM_MODE
         value: ADVISORY

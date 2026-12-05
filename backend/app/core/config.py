@@ -150,6 +150,9 @@ class Settings:
     # Host được phép làm nguồn TrafficSim (giao thức TCP riêng, không xác thực — chỉ cho máy tin cậy)
     trafficsim_hosts: tuple[str, ...] = field(default_factory=lambda: tuple(
         h.strip() for h in _env("STCS_TRAFFICSIM_HOSTS", "127.0.0.1,localhost").split(",") if h.strip()))
+    # Có khoá → server không tự nối tới sim mà nhận dữ liệu do edge agent (scripts/edge_agent.py) đẩy lên /ws/edge.
+    # Dùng khi web chạy trên cloud (Render) còn TrafficSim + YOLO chạy ở máy có GPU.
+    edge_token: str = field(default_factory=lambda: _env("STCS_EDGE_TOKEN", ""))
 
     # Chế độ demo: trang đăng nhập hiện tài khoản mẫu + mật khẩu và nút đăng nhập nhanh.
     # Tắt khi triển khai thật (docker-compose mặc định tắt).
