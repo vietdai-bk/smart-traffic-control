@@ -7,6 +7,7 @@ Nguyên tắc an toàn:
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 import uuid
@@ -335,7 +336,8 @@ async def run_chat(user: CurrentUser, history: list[dict], intersection_id: int 
                     "latency_ms": round(latency)}
         msgs.append({"role": "assistant", "content": reply.content or "", "tool_calls": reply.tool_calls})
         for tc in reply.tool_calls:
-            name, args, result, ok, action = _exec_tool(user, allowed, tc)
+            # Tool truy vấn CSDL đồng bộ — chạy ngoài event loop để không làm khựng vòng điều khiển đèn
+            name, args, result, ok, action = await asyncio.to_thread(_exec_tool, user, allowed, tc)
             if action:
                 actions.append(action)
             trace.append({"tool": name, "args": args, "ok": ok})
@@ -399,7 +401,7 @@ async def run_chat_stream(user: CurrentUser, history: list[dict], intersection_i
             msgs.append({"role": "assistant", "content": content, "tool_calls": calls})
             for tc in calls:
                 yield {"type": "tool_start", "tool": tc["function"]["name"]}
-                name, args, result, ok, action = _exec_tool(user, allowed, tc)
+                name, args, result, ok, action = await asyncio.to_thread(_exec_tool, user, allowed, tc)
                 yield {"type": "tool", "tool": name, "args": args, "ok": ok}
                 if action:
                     yield {"type": "action", "action": action}
@@ -464,7 +466,7 @@ def _report_messages(data: dict) -> list[dict]:
 async def make_report_stream(intersection_id: int, hours: float, user: CurrentUser):
     hours = min(max(float(hours), 1), 24 * 31)
     try:
-        data = _report_data(intersection_id, hours)
+        data = await asyncio.to_thread(_report_data, intersection_id, hours)
     except ValueError as exc:
         yield {"type": "error", "message": str(exc)}
         return
@@ -484,7 +486,7 @@ async def make_report_stream(intersection_id: int, hours: float, user: CurrentUs
 
 async def make_report(intersection_id: int, hours: float, user: CurrentUser) -> dict:
     hours = min(max(float(hours), 1), 24 * 31)
-    data = _report_data(intersection_id, hours)
+    data = await asyncio.to_thread(_report_data, intersection_id, hours)
     reply = await chat(_report_messages(data), max_tokens=2000, temperature=0.3, timeout_s=45)
     audit(None, "SYSTEM", "AI_REPORT", f"Sinh báo cáo AI {data['nút_giao']} ({hours:g} giờ)", username=user.username,
           role=user.role, target=data["mã"], intersection_id=intersection_id)

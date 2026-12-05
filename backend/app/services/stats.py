@@ -68,8 +68,13 @@ class StatsAccumulator:
         now = now or datetime.now(timezone.utc)
         if now < self.bucket_start + timedelta(minutes=self.bucket_minutes):
             return False
-        self.flush()
-        self.bucket_start = align_bucket(now, self.bucket_minutes)
+        try:
+            self.flush()
+        finally:
+            # CSDL lỗi: bỏ bucket này thay vì thử lại mỗi giây (chặn vòng tick) rồi dồn nhiều bucket vào một dòng
+            self.acc = {d: _Acc() for d in DIRECTIONS}
+            self.modes = Counter()
+            self.bucket_start = align_bucket(now, self.bucket_minutes)
         return True
 
     def flush(self) -> None:

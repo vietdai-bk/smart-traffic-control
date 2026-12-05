@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import math
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -40,6 +41,16 @@ from app.vision_engine.tracker import CentroidTracker
 
 log = logging.getLogger("stcs.runtime")
 CLS_INDEX = {c: i for i, c in enumerate(CLASSES)}
+
+
+def _locked(fn):
+    """Route `def` chạy trong thread pool còn tick chạy trên event loop: cả hai phải đổi FSM lần lượt."""
+
+    def wrapper(self, *args, **kwargs):
+        with self.lock:
+            return fn(self, *args, **kwargs)
+
+    return wrapper
 
 
 @dataclass
@@ -210,6 +221,7 @@ class IntersectionRuntime:
     def __init__(self, cfg: IntersectionConfig) -> None:
         self.cfg = cfg
         self.id = cfg.id
+        self.lock = threading.RLock()
         self.started_at = time.time()
         self.sim = TrafficSimulator(cfg.lanes, cfg.base_demand_ns, cfg.base_demand_ew, seed=cfg.id * 7919)
         self.adapter = SimulatedSignalController(cfg.controller_endpoint, cfg.controller_model, seed=cfg.id)
@@ -265,6 +277,7 @@ class IntersectionRuntime:
         for d, p in self.pipelines.items():
             p.counter.totals = dict(totals.get(d, p.counter.totals))
 
+    @_locked
     def apply_config(self, cfg: IntersectionConfig) -> None:
         old = self.cfg
         self.cfg = cfg
@@ -370,6 +383,7 @@ class IntersectionRuntime:
             log.exception("Không ghi được lệnh điều khiển")
 
     # ------------------------------------------------------------------ tick
+    @_locked
     def tick(self, dt: float, now: float) -> None:
         t0 = time.perf_counter()
         heads = self.fsm.heads()
@@ -511,6 +525,7 @@ class IntersectionRuntime:
                                                    "ALGORITHM_ERROR", "CRITICAL", msg)
         self.vision_fault = True
 
+    @_locked
     def set_vision_fault(self, on: bool) -> None:
         for p in self.pipelines.values():
             p.detector.fault = on
@@ -571,6 +586,7 @@ class IntersectionRuntime:
             return int(val)
         return val
 
+    @_locked
     def execute(self, command: str, params: dict, username: str) -> tuple[CommandResult, dict | None]:
         if self.adapter.fault or not self.controller_online:
             before = self.fsm.state
@@ -608,6 +624,7 @@ class IntersectionRuntime:
                           res.status, bool(ack and ack.ok), ack.latency_ms if ack else None, res.message)
         return res, ack_d
 
+    @_locked
     def set_mode(self, mode: str, username: str, reason: str | None) -> CommandResult:
         res = self.fsm.set_mode(Mode(mode), username)
         ack = self.adapter.ping() if res.ok else None
@@ -615,6 +632,7 @@ class IntersectionRuntime:
                           res.status, bool(ack and ack.ok), ack.latency_ms if ack else None, res.message)
         return res
 
+    @_locked
     def recover(self, mode: str, username: str, reason: str | None) -> CommandResult:
         issues = self.health_issues()
         before = self.fsm.state

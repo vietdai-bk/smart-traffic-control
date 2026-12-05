@@ -31,8 +31,10 @@ if _is_sqlite:
 
 engine = create_engine(
     database_url,
-    # Postgres: tắt prepared statement để chạy được qua pooler của Supabase (PgBouncer chế độ transaction)
-    connect_args={"check_same_thread": False, "timeout": 30} if _is_sqlite else {"prepare_threshold": None},
+    # Postgres: tắt prepared statement để chạy được qua pooler của Supabase (PgBouncer chế độ transaction).
+    # Có timeout để CSDL treo không làm đứng vòng lặp 10 Hz điều khiển đèn (nó ghi CSDL trên event loop).
+    connect_args={"check_same_thread": False, "timeout": 30} if _is_sqlite else {
+        "prepare_threshold": None, "connect_timeout": 5},
     pool_pre_ping=True,
 )
 

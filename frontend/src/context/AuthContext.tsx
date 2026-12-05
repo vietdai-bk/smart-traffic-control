@@ -23,6 +23,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const reset = useCallback(() => {
     tokenStore.clear();
+    sessionStorage.clear(); // lịch sử chat trợ lý… không được để lại cho người đăng nhập sau trên cùng tab
     setToken(null);
     setUser(null);
     setPermissions([]);

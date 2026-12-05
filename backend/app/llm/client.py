@@ -41,8 +41,7 @@ class LLMReply:
 
 
 def cap(text: str, n: int) -> str:
-    """Cắt chuỗi đầu ra LLM — bỏ qua khi bật STCS_LLM_UNLIMITED."""
-    return text if settings.llm_unlimited else text[:n]
+    return text[:n]
 
 
 def _is_reasoning(model: str) -> bool:
@@ -93,8 +92,6 @@ async def chat(
         body["reasoning_effort"] = _reasoning_effort(body["model"])
         # qwen gói Free: 1000 token ra/phút, Groq từ chối max_tokens vượt mức; gpt-oss cần chỗ cho phần suy luận
         body["max_tokens"] = min(max_tokens, 800) if body["reasoning_effort"] == "none" else max(max_tokens, 1200)
-    if settings.llm_unlimited:
-        body.pop("max_tokens", None)  # để model tự quyết độ dài (tới giới hạn context)
     t0 = time.perf_counter()
     try:
         async with httpx.AsyncClient(timeout=timeout_s or settings.llm_timeout_s) as client:
@@ -153,8 +150,6 @@ async def chat_stream(
         body["reasoning_effort"] = _reasoning_effort(body["model"])
         # qwen gói Free: 1000 token ra/phút, Groq từ chối max_tokens vượt mức; gpt-oss cần chỗ cho phần suy luận
         body["max_tokens"] = min(max_tokens, 800) if body["reasoning_effort"] == "none" else max(max_tokens, 1200)
-    if settings.llm_unlimited:
-        body.pop("max_tokens", None)
     t0 = time.perf_counter()
     content: list[str] = []
     calls: dict[int, dict] = {}

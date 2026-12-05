@@ -1,6 +1,7 @@
 """STCS FastAPI application."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -14,6 +15,7 @@ from app.api.router import api_router
 from app.api.ws import router as ws_router
 from app.core.audit import audit
 from app.core.config import settings
+from app.core.events import bus
 from app.db.session import Base, SessionLocal, engine
 from app.services.alert_service import cleanup_stale_on_startup
 from app.llm.supervisor import supervisor
@@ -54,11 +56,10 @@ def init_db() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    bus.bind(asyncio.get_running_loop())
     init_db()
     await manager.start()
     await supervisor.start()
-    if settings.llm_unlimited:
-        log.warning("STCS_LLM_UNLIMITED=1: KHÔNG giới hạn độ dài trả lời LLM — chỉ dùng khi kiểm thử")
     audit(None, "SYSTEM", "STARTUP", f"Khởi động {settings.app_name} v{settings.version} "
                                      f"({len(manager.runtimes)} nút giao)")
     try:

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from collections import deque
 from typing import Literal
 
 import json
@@ -23,6 +24,20 @@ from app.models.llm import LlmDecision
 from app.services.manager import manager
 
 router = APIRouter(prefix="/llm", tags=["LLM"])
+
+# Trợ lý & báo cáo dùng chung khoá API với LLM Supervisor: một người spam không được làm cạn quota của cả hệ thống
+LLM_CALLS_PER_MIN = 10
+_llm_calls: dict[str, deque[float]] = {}
+
+
+def _llm_quota(cur: CurrentUser) -> None:
+    now = time.monotonic()
+    q = _llm_calls.setdefault(cur.username, deque())
+    while q and q[0] <= now - 60:
+        q.popleft()
+    if len(q) >= LLM_CALLS_PER_MIN:
+        raise HTTPException(429, f"Bạn đã gửi quá {LLM_CALLS_PER_MIN} yêu cầu LLM trong 1 phút — vui lòng chờ giây lát")
+    q.append(now)
 
 
 def _rt(iid: int):
@@ -149,6 +164,7 @@ class ChatIn(BaseModel):
 async def assistant_chat(body: ChatIn, cur: CurrentUser = Depends(require(Perm.ASSISTANT_USE))):
     if not is_configured():
         raise HTTPException(503, "Chưa cấu hình GEMINI_API_KEY — trợ lý LLM đang tắt")
+    _llm_quota(cur)
     try:
         return await assistant.run_chat(cur, [m.model_dump() for m in body.messages], body.intersection_id)
     except LLMError as exc:
@@ -190,6 +206,7 @@ class ReportIn(BaseModel):
 async def report(body: ReportIn, cur: CurrentUser = Depends(require(Perm.REPORT_AI))):
     if not is_configured():
         raise HTTPException(503, "Chưa cấu hình GEMINI_API_KEY — báo cáo AI đang tắt")
+    _llm_quota(cur)
     try:
         return await assistant.make_report(body.intersection_id, body.hours, cur)
     except ValueError as exc:
@@ -212,6 +229,7 @@ def _sse(gen):
 async def assistant_chat_stream(body: ChatIn, cur: CurrentUser = Depends(require(Perm.ASSISTANT_USE))):
     if not is_configured():
         raise HTTPException(503, "Chưa cấu hình GEMINI_API_KEY — trợ lý LLM đang tắt")
+    _llm_quota(cur)
     return _sse(assistant.run_chat_stream(cur, [m.model_dump() for m in body.messages], body.intersection_id))
 
 
@@ -219,4 +237,5 @@ async def assistant_chat_stream(body: ChatIn, cur: CurrentUser = Depends(require
 async def report_stream(body: ReportIn, cur: CurrentUser = Depends(require(Perm.REPORT_AI))):
     if not is_configured():
         raise HTTPException(503, "Chưa cấu hình GEMINI_API_KEY — báo cáo AI đang tắt")
+    _llm_quota(cur)
     return _sse(assistant.make_report_stream(body.intersection_id, body.hours, cur))
