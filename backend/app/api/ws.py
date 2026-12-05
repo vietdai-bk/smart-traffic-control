@@ -36,7 +36,8 @@ def _still_valid(uid: int, tv: int, role: str) -> bool:
 @router.websocket("/ws/edge")
 async def edge(ws: WebSocket):
     """Edge agent (máy chạy TrafficSim + YOLO) đẩy kết quả lên, server trả lệnh đèn. Xác thực: Bearer STCS_EDGE_TOKEN.
-    Mỗi tin nhị phân: uint32 big-endian độ dài JSON + JSON + các JPEG nối liền (độ dài ghi trong JSON)."""
+    Mỗi tin nhị phân: uint32 big-endian độ dài JSON + JSON + các JPEG nối liền (độ dài ghi trong JSON).
+    Mỗi tin được trả một ack (kèm lệnh đèn nếu có) để edge không gửi dồn quá băng thông upload."""
     if not trafficsim.edge_authorized(ws.headers.get("authorization")):
         await ws.close(code=1008)
         return
@@ -56,9 +57,7 @@ async def edge(ws: WebSocket):
                 links[label] = link
                 log.info("Edge agent đẩy dữ liệu TrafficSim %s", label)
             link.ingest(msg, data[4 + n:])
-            target = link.take_target()
-            if target:
-                await ws.send_text(json.dumps({"sim": label, "target": target}))
+            await ws.send_text(json.dumps({"ack": msg.get("seq"), "sim": label, "target": link.take_target()}))
     except WebSocketDisconnect:
         pass
     except Exception as exc:  # tin hỏng từ edge: đóng kết nối, edge tự nối lại

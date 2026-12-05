@@ -48,8 +48,8 @@ def test_edge_roundtrip(client, edge_mode):
     local = SimLink("127.0.0.1", sim.port)  # phía máy chạy sim
     local.acquire()
     try:
-        assert _wait(lambda: local.connected and local.frame("Cam_N") is not None)
-        msg = build_message(local, {}, {}, 0.0)
+        assert _wait(lambda: local.connected and all(local.frame(c) for c in ("Cam_N", "Cam_S", "Cam_E", "Cam_W")))
+        msg = build_message(local, {}, "Cam_N", seq=7)
         remote = trafficsim.get_link("127.0.0.1", sim.port)  # phía cloud: chưa có edge → offline
         assert isinstance(remote, EdgeLink) and not remote.connected
         label = remote.label
@@ -57,11 +57,12 @@ def test_edge_roundtrip(client, edge_mode):
         with client.websocket_connect("/ws/edge", headers={"Authorization": f"Bearer {TOKEN}"}) as ws:
             remote.set_target("EW_GREEN")
             ws.send_bytes(msg)
-            assert json.loads(ws.receive_text()) == {"sim": label, "target": "EW_GREEN"}
+            assert json.loads(ws.receive_text()) == {"ack": 7, "sim": label, "target": "EW_GREEN"}
             assert remote.connected and remote.detector.name == local.detector.name
             f = remote.frame("Cam_N")
             assert f.jpeg == local.frame("Cam_N").jpeg and f.width == 128 and f.dets == []
-        assert not remote.connected  # edge ngắt → camera OFFLINE, không còn số liệu
+            assert remote.frame("Cam_S").jpeg is None and remote.frame("Cam_S").frame_no  # ảnh chỉ của Cam_N
+        assert _wait(lambda: not remote.connected)  # edge ngắt → camera OFFLINE, không còn số liệu
         assert remote.take_target() == "EW_GREEN"  # edge nối lại sẽ nhận lại lệnh đèn
     finally:
         local.release()
