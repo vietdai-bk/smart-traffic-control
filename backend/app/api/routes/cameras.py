@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -206,14 +207,15 @@ async def mjpeg(cid: int, ticket: str = Query(...)):
 
     async def gen():
         last = None
-        while True:
-            jpeg, jpeg_no = src.latest_frame()
-            if jpeg is not None and jpeg is not last:
-                last = jpeg
-                # hộp YOLO của đúng khung trong ảnh đi cùng ảnh → web vẽ không lệch dù mạng chậm
-                rows = json.dumps(p.shown_rows(jpeg_no) if p.camera.connected else [], separators=(",", ":"))
-                yield (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\nX-Tracks: %s\r\n\r\n"
-                       % (len(jpeg), rows.encode()) + jpeg + b"\r\n")
-            await asyncio.sleep(0.05)
+        with getattr(src, "viewing", contextlib.nullcontext)():  # sim qua edge: chỉ đẩy ảnh camera đang được xem
+            while True:
+                jpeg, jpeg_no = src.latest_frame()
+                if jpeg is not None and jpeg is not last:
+                    last = jpeg
+                    # hộp YOLO của đúng khung trong ảnh đi cùng ảnh → web vẽ không lệch dù mạng chậm
+                    rows = json.dumps(p.shown_rows(jpeg_no) if p.camera.connected else [], separators=(",", ":"))
+                    yield (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\nX-Tracks: %s\r\n\r\n"
+                           % (len(jpeg), rows.encode()) + jpeg + b"\r\n")
+                await asyncio.sleep(0.05)
 
     return StreamingResponse(gen(), media_type="multipart/x-mixed-replace; boundary=frame")

@@ -12,6 +12,7 @@
 #   HEADLESS=1              mở sim không cửa sổ (khi GPU/màn hình lỗi)
 #   STCS_SERVER=wss://...   địa chỉ web (mặc định wss://stcs-dmlt.onrender.com)
 #   JPEG_WIDTH=640          ảnh nét hơn nếu upload khoẻ (mặc định 480: ~4 bộ ảnh/s với upload ~2,7 Mbps)
+#   JPEG_QUALITY=70         chất lượng JPEG (mặc định 55)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -77,4 +78,4 @@ done
 # ---------------------------------------------------------------- agent
 info "Chạy edge agent → $SERVER  (Ctrl+C để dừng)"
 cd "$BACKEND"
-.venv/bin/python -m scripts.edge_agent --server "$SERVER" "${SIM_ARGS[@]}" --jpeg-width "${JPEG_WIDTH:-480}"
+.venv/bin/python -m scripts.edge_agent --server "$SERVER" "${SIM_ARGS[@]}" --jpeg-width "${JPEG_WIDTH:-480}" --jpeg-quality "${JPEG_QUALITY:-55}"

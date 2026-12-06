@@ -10,7 +10,7 @@ from starlette.websockets import WebSocketDisconnect
 from app.main import app
 from app.vision_engine import trafficsim
 from app.vision_engine.trafficsim import EdgeLink, SimLink
-from scripts.edge_agent import build_message
+from scripts.edge_agent import CAMS, build_message
 from tests.fakesim import FakeSim
 
 TOKEN = "edge-secret"
@@ -49,7 +49,7 @@ def test_edge_roundtrip(client, edge_mode):
     local.acquire()
     try:
         assert _wait(lambda: local.connected and all(local.frame(c) for c in ("Cam_N", "Cam_S", "Cam_E", "Cam_W")))
-        msg = build_message(local, {}, True, seq=7)
+        msg = build_message(local, {}, CAMS, seq=7)
         remote = trafficsim.get_link("127.0.0.1", sim.port)  # phía cloud: chưa có edge → offline
         assert isinstance(remote, EdgeLink) and not remote.connected
         label = remote.label
@@ -57,11 +57,15 @@ def test_edge_roundtrip(client, edge_mode):
         with client.websocket_connect("/ws/edge", headers={"Authorization": f"Bearer {TOKEN}"}) as ws:
             remote.set_target("EW_GREEN")
             ws.send_bytes(msg)
-            assert json.loads(ws.receive_text()) == {"ack": 7, "sim": label, "target": "EW_GREEN"}
+            assert json.loads(ws.receive_text()) == {"ack": 7, "sim": label, "target": "EW_GREEN", "want": []}
             assert remote.connected and remote.detector.name == local.detector.name
             for cam in ("Cam_N", "Cam_S", "Cam_E", "Cam_W"):  # cả bộ 4 ảnh, đúng camera nào ảnh nấy
                 f = remote.frame(cam)
                 assert f.jpeg and f.jpeg == local.frame(cam).jpeg and f.width == 128 and f.dets == []
+            with trafficsim.SimCameraSource(f"trafficsim://127.0.0.1:{sim.port}/Cam_E").viewing():
+                ws.send_bytes(msg)  # web đang mở luồng Cam_E → edge chỉ cần gửi ảnh Cam_E
+                assert json.loads(ws.receive_text())["want"] == ["Cam_E"]
+            assert remote.watched() == []  # đóng luồng → không gửi ảnh nữa
         assert _wait(lambda: not remote.connected)  # edge ngắt → camera OFFLINE, không còn số liệu
         assert remote.take_target() == "EW_GREEN"  # edge nối lại sẽ nhận lại lệnh đèn
     finally:

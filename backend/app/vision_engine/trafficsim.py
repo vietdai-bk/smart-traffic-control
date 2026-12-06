@@ -21,6 +21,8 @@ import socket
 import struct
 import threading
 import time
+from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
@@ -36,6 +38,7 @@ STALE_S = 3.0            # quá thời gian này không có ảnh mới → coi 
 CONNECT_TIMEOUT_S = 2.0
 IO_TIMEOUT_S = 10.0      # lượt đầu sim phải biên dịch shader nên có thể chậm vài giây
 WEB_SIZE = (960, 540)    # kích thước ảnh MJPEG gửi lên web
+WEB_QUALITY = 70         # chất lượng JPEG của ảnh đó
 DEFAULT_PORT = 9000
 
 
@@ -82,6 +85,7 @@ class SimLink:
         self.detector_error: str | None = None
         self.vision_error: str | None = None  # lỗi khi chạy YOLO trên khung hình
         self._frames: dict[str, CamFrame] = {}
+        self._viewers: Counter[str] = Counter()  # camera → số luồng MJPEG đang mở (để edge chỉ gửi ảnh cần xem)
         self._lock = threading.Lock()
         self._target: str | None = None       # "NS_GREEN" | "EW_GREEN" | "AUTO"
         self._target_dirty = False
@@ -214,7 +218,7 @@ class SimLink:
     def _store(self, cam: str, img, dets: list[Detection], nbytes: int, now: float, cv2) -> None:
         h, w = img.shape[:2]
         view = cv2.resize(img, WEB_SIZE)  # hộp/track do frontend vẽ đè lên (bật/tắt được)
-        ok, buf = cv2.imencode(".jpg", view, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
+        ok, buf = cv2.imencode(".jpg", view, [int(cv2.IMWRITE_JPEG_QUALITY), WEB_QUALITY])
         with self._lock:
             f = self._frames.setdefault(cam, CamFrame())
             if f.at:
@@ -318,6 +322,11 @@ class EdgeLink(SimLink):
             self.last_ok_at = now
         self._up = bool(msg.get("connected"))
 
+    def watched(self) -> list[str]:
+        """Camera đang có người xem trên web: edge chỉ cần đẩy ảnh của các camera này."""
+        with self._lock:
+            return sorted(c for c, n in self._viewers.items() if n > 0)
+
     def take_target(self) -> str | None:
         """Lệnh đèn cần gửi xuống edge (chỉ khi thay đổi hoặc edge vừa kết nối lại)."""
         with self._lock:
@@ -410,6 +419,17 @@ class SimCameraSource:
     def latest_jpeg(self) -> bytes | None:
         f = self.link.frame(self.camera)
         return f.jpeg if f else None
+
+    @contextmanager
+    def viewing(self):
+        """Trong lúc một luồng MJPEG của camera này đang mở."""
+        with self.link._lock:
+            self.link._viewers[self.camera] += 1
+        try:
+            yield
+        finally:
+            with self.link._lock:
+                self.link._viewers[self.camera] -= 1
 
     def latest_frame(self) -> tuple[bytes | None, int]:
         """(JPEG, frame_no của khung trong ảnh) lấy cùng lúc, để gửi kèm đúng hộp của khung đó."""
