@@ -10,14 +10,14 @@
 # Tuỳ chọn qua biến môi trường:
 #   SIM_PORTS="9000 9001"   cổng của từng nút giao (mặc định 9000 = nút giao 1)
 #   HEADLESS=1              mở sim không cửa sổ (khi GPU/màn hình lỗi)
-#   STCS_SERVER=wss://...   địa chỉ web (mặc định wss://stcs-kofb.onrender.com)
+#   STCS_SERVER=wss://...   địa chỉ web (mặc định wss://stcs-dmlt.onrender.com)
 #   JPEG_WIDTH=480          ảnh nhỏ hơn nếu mạng upload chậm (mặc định 640)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKEND="$ROOT/backend"
 SIM_DIR="${TRAFFICSIM_DIR:-$HOME/traffic_sim}"
-SERVER="${STCS_SERVER:-wss://stcs-kofb.onrender.com}"
+SERVER="${STCS_SERVER:-wss://stcs-dmlt.onrender.com}"
 SIM_PORTS="${SIM_PORTS:-9000}"
 ENV_FILE="$ROOT/.env.edge"
 LOG_DIR="$ROOT/backend/data/logs"
