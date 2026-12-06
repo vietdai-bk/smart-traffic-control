@@ -12,8 +12,9 @@ from app.vision_engine.geometry import CameraCalibration
 @dataclass
 class Track:
     id: int
-    box: tuple[float, float, float, float]
+    box: tuple[float, float, float, float]  # đã làm mượt — dùng cho khoảng cách/tốc độ/đếm
     conf: float
+    det_box: tuple[float, float, float, float] | None = None  # hộp YOLO thô của khung gần nhất — dùng để vẽ
     votes: Counter = field(default_factory=Counter)
     hits: int = 1
     misses: int = 0
@@ -82,7 +83,7 @@ class CentroidTracker:
                 t.prev_bottom = t.bottom
         for di, d in enumerate(dets):
             if di not in used_d:
-                t = Track(id=next(self._ids), box=d.box, conf=d.conf)
+                t = Track(id=next(self._ids), box=d.box, conf=d.conf, det_box=d.box)
                 t.votes[d.cls] += 1
                 t.dist = self.calib.dist_of(d.box[3])
                 self.tracks.append(t)
@@ -94,6 +95,7 @@ class CentroidTracker:
         a = 0.65
         t.prev_bottom = t.bottom
         t.box = tuple(a * n + (1 - a) * o for n, o in zip(d.box, t.box))  # type: ignore[assignment]
+        t.det_box = d.box
         t.conf = 0.7 * d.conf + 0.3 * t.conf
         t.votes[d.cls] += 1
         t.hits += 1

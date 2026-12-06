@@ -187,8 +187,9 @@ class DirectionPipeline:
 
     @staticmethod
     def _rows(tracks: list) -> list:
-        return [[t.id, round(t.box[0], 4), round(t.box[1], 4), round(t.box[2], 4), round(t.box[3], 4),
-                 CLS_INDEX.get(t.cls, 0), round(t.conf, 2), int(t.stopped)] for t in tracks]
+        """Hộp để vẽ: đúng hộp YOLO của khung này (hộp làm mượt đi sau xe), bỏ track khung này không thấy."""
+        return [[t.id, *(round(v, 4) for v in t.det_box), CLS_INDEX.get(t.cls, 0), round(t.conf, 2), int(t.stopped)]
+                for t in tracks if t.misses == 0 and t.det_box]
 
     def shown_rows(self, jpeg_no: int) -> list:
         """Track của khung `jpeg_no` (khung trong ảnh camera): qua edge, ảnh về chậm/thưa hơn số liệu YOLO."""

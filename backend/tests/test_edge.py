@@ -87,3 +87,20 @@ def test_overlay_uses_tracks_of_shown_jpeg():
     assert p.shown_rows(5) == [["f5"]]
     assert p.shown_rows(4) == [["f3"]]  # khung ảnh bị bỏ qua khi tracker poll → lấy khung gần nhất trước đó
     assert p.shown_rows(0) == []  # camera RTSP thường: ảnh luôn mới → track hiện tại
+
+
+def test_overlay_draws_raw_yolo_box_of_frame():
+    """Hộp vẽ trên ảnh là hộp YOLO thô của khung đó (hộp làm mượt đi sau xe đang chạy)."""
+    from app.services.runtime import DirectionPipeline
+    from app.vision_engine.detector import Detection
+    from app.vision_engine.geometry import CameraCalibration
+    from app.vision_engine.tracker import CentroidTracker
+
+    tr = CentroidTracker(CameraCalibration(lanes=2))
+    for x in (0.10, 0.12, 0.14):  # xe chạy sang phải
+        tracks = tr.update([Detection((x, 0.5, x + 0.1, 0.6), "car", 0.9)], 0.1)
+    rows = DirectionPipeline._rows(tracks)
+    assert len(rows) == 1 and rows[0][1:5] == [0.14, 0.5, 0.24, 0.6]
+    assert tracks[0].box[0] < 0.14  # hộp làm mượt vẫn giữ cho đếm/tốc độ
+    tracks = tr.update([], 0.1)  # khung này không thấy xe: còn track (coasting) nhưng không vẽ
+    assert tracks and DirectionPipeline._rows(tracks) == []
