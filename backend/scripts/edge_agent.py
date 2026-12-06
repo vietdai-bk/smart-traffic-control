@@ -5,8 +5,9 @@
 
 Agent tự mở kết nối ra ngoài (không cần mở cổng/tunnel). Mỗi lượt: số liệu + hộp YOLO của khung mới; nhận lệnh
 đèn từ server và gửi xuống sim. Mất mạng/sim → tự nối lại.
-Băng thông upload nhà thường nhỏ: chờ server ack (tối đa 2 lượt chưa ack, không xếp hàng), ảnh JPEG chỉ kèm khi
-đường truyền rảnh và mỗi lượt một camera — tốc độ ảnh trên web tự khớp với băng thông.
+Băng thông upload nhà thường nhỏ: chờ server ack, không xếp hàng. Ảnh gửi theo bộ: JPEG của cả 4 camera cùng một
+khung trong một tin, tối đa JPEG_INFLIGHT bộ chưa ack (gối nhau che độ trễ mạng tới cloud) — 4 hướng cập nhật đều
+nhau và tốc độ ảnh trên web tự khớp với băng thông.
 """
 from __future__ import annotations
 
@@ -27,10 +28,11 @@ log = logging.getLogger("stcs.edge")
 
 
 CAMS = list(SIM_CAMERAS.values())
+JPEG_INFLIGHT = 2  # số bộ ảnh tối đa đang trên đường; 1 thì mỗi bộ phải chờ trọn một vòng RTT tới cloud
 
 
-def build_message(link: SimLink, sent: dict[str, float], jpeg_cam: str | None = None, seq: int = 0) -> bytes:
-    """Gói một lượt cho /ws/edge: chỉ các khung chưa gửi; kèm JPEG của riêng camera `jpeg_cam`."""
+def build_message(link: SimLink, sent: dict[str, float], with_jpeg: bool = False, seq: int = 0) -> bytes:
+    """Gói một lượt cho /ws/edge: chỉ các khung chưa gửi; `with_jpeg` → kèm JPEG của mọi camera có khung mới."""
     frames, jpegs = [], []
     for cam in CAMS:
         f = link.frame(cam)
@@ -40,7 +42,7 @@ def build_message(link: SimLink, sent: dict[str, float], jpeg_cam: str | None = 
         item = {"camera": cam, "frame_no": f.frame_no, "fps": round(f.fps, 2), "kbps": round(f.kbps, 1),
                 "width": f.width, "height": f.height,
                 "dets": [[*(round(v, 4) for v in d.box), d.cls, round(d.conf, 3)] for d in f.dets]}
-        if f.jpeg and cam == jpeg_cam:
+        if f.jpeg and with_jpeg:
             item["jpeg_len"] = len(f.jpeg)
             jpegs.append(f.jpeg)
         frames.append(item)
@@ -71,7 +73,8 @@ def run(server: str, token: str, sims: list[str]) -> None:
                 log.info("Đã kết nối %s, đẩy dữ liệu %s", url, ", ".join(links))
                 backoff = 1.0
                 sent = {label: {} for label in links}
-                seq, inflight, turn = 0, 0, 0
+                seq, inflight = 0, 0
+                jpeg_wait: set[int] = set()  # seq của các tin mang ảnh chưa được ack
                 while True:
                     t0 = time.time()
                     while True:  # ack + lệnh đèn từ server
@@ -80,17 +83,21 @@ def run(server: str, token: str, sims: list[str]) -> None:
                         except TimeoutError:
                             break
                         inflight = max(0, inflight - 1)
+                        jpeg_wait.discard(cmd.get("ack"))
                         link = links.get(cmd.get("sim"))
                         if link and cmd.get("target") in ("NS_GREEN", "EW_GREEN", "AUTO"):
                             log.info("Lệnh đèn %s → %s", cmd["sim"], cmd["target"])
                             link.set_target(cmd["target"])
-                    if inflight <= len(links):  # tối đa ~2 lượt đang trên đường, còn lại bỏ (không dồn hàng)
-                        jpeg_cam = CAMS[turn % len(CAMS)] if inflight == 0 else None
-                        turn += jpeg_cam is not None
+                    # tin số liệu nhỏ: cho ~3 lượt trên đường rồi bỏ (không dồn hàng)
+                    if inflight <= (JPEG_INFLIGHT + 1) * len(links):
                         for label, link in links.items():
                             seq += 1
-                            ws.send(build_message(link, sent[label], jpeg_cam, seq))
+                            with_jpeg = len(jpeg_wait) < JPEG_INFLIGHT * len(links)
+                            data = build_message(link, sent[label], with_jpeg, seq)
+                            ws.send(data)
                             inflight += 1
+                            if len(data) > 4 + int.from_bytes(data[:4], "big"):  # có ảnh nối sau JSON
+                                jpeg_wait.add(seq)
                     time.sleep(max(0.0, 1.0 / trafficsim.FRAME_HZ - (time.time() - t0)))
         except (OSError, ConnectionClosed, TimeoutError) as exc:
             log.warning("Mất kết nối tới server (%s) — thử lại sau %.0f s", exc, backoff)
@@ -109,7 +116,10 @@ def main() -> None:
         p.error("Thiếu biến môi trường STCS_EDGE_TOKEN (cùng giá trị đặt trên server)")
     trafficsim.WEB_SIZE = (a.jpeg_width, a.jpeg_width * 9 // 16)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
-    run(a.server, token, a.sim or ["127.0.0.1:9000"])
+    try:
+        run(a.server, token, a.sim or ["127.0.0.1:9000"])
+    except KeyboardInterrupt:
+        log.info("Đã dừng edge agent")
 
 
 if __name__ == "__main__":

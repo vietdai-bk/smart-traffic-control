@@ -5,6 +5,7 @@ services:
     name: stcs
     runtime: docker
     plan: free
+    region: singapore  # gần Việt Nam (~40 ms thay vì ~200 ms tới Oregon mặc định); đổi region phải tạo lại dịch vụ
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/system/health
     autoDeploy: true

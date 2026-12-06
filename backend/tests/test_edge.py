@@ -49,7 +49,7 @@ def test_edge_roundtrip(client, edge_mode):
     local.acquire()
     try:
         assert _wait(lambda: local.connected and all(local.frame(c) for c in ("Cam_N", "Cam_S", "Cam_E", "Cam_W")))
-        msg = build_message(local, {}, "Cam_N", seq=7)
+        msg = build_message(local, {}, True, seq=7)
         remote = trafficsim.get_link("127.0.0.1", sim.port)  # phía cloud: chưa có edge → offline
         assert isinstance(remote, EdgeLink) and not remote.connected
         label = remote.label
@@ -59,9 +59,9 @@ def test_edge_roundtrip(client, edge_mode):
             ws.send_bytes(msg)
             assert json.loads(ws.receive_text()) == {"ack": 7, "sim": label, "target": "EW_GREEN"}
             assert remote.connected and remote.detector.name == local.detector.name
-            f = remote.frame("Cam_N")
-            assert f.jpeg == local.frame("Cam_N").jpeg and f.width == 128 and f.dets == []
-            assert remote.frame("Cam_S").jpeg is None and remote.frame("Cam_S").frame_no  # ảnh chỉ của Cam_N
+            for cam in ("Cam_N", "Cam_S", "Cam_E", "Cam_W"):  # cả bộ 4 ảnh, đúng camera nào ảnh nấy
+                f = remote.frame(cam)
+                assert f.jpeg and f.jpeg == local.frame(cam).jpeg and f.width == 128 and f.dets == []
         assert _wait(lambda: not remote.connected)  # edge ngắt → camera OFFLINE, không còn số liệu
         assert remote.take_target() == "EW_GREEN"  # edge nối lại sẽ nhận lại lệnh đèn
     finally:
@@ -75,3 +75,19 @@ def test_edge_rejects_unlisted_host(client, edge_mode):
         ws.send_bytes(len(head).to_bytes(4, "big") + head)
         with pytest.raises(WebSocketDisconnect):
             ws.receive_text()
+
+
+def test_overlay_uses_tracks_of_shown_jpeg():
+    """Qua edge ảnh về thưa hơn số liệu: hộp gửi lên web phải là của khung đang hiện trong ảnh, không phải khung mới nhất."""
+    from collections import deque
+    from types import SimpleNamespace
+    from app.services.runtime import DirectionPipeline
+
+    p = DirectionPipeline.__new__(DirectionPipeline)
+    p.tracks, p.track_hist = [], deque([(3, [["f3"]]), (5, [["f5"]]), (6, [["f6"]])])
+    p.camera = SimpleNamespace(real=SimpleNamespace(jpeg_frame_no=lambda: 5))
+    assert p.shown_rows() == [["f5"]]
+    p.camera.real.jpeg_frame_no = lambda: 4  # khung ảnh bị bỏ qua khi tracker poll → lấy khung gần nhất trước đó
+    assert p.shown_rows() == [["f3"]]
+    p.camera.real = SimpleNamespace()  # camera RTSP thường: ảnh luôn mới → track hiện tại
+    assert p.shown_rows() == []

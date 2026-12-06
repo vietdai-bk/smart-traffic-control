@@ -67,6 +67,7 @@ class CamFrame:
     width: int = 0
     height: int = 0
     at: float = 0.0
+    jpeg_no: int = 0  # frame_no của khung đang nằm trong `jpeg` (qua edge ảnh về thưa hơn số liệu)
 
 
 class SimLink:
@@ -117,7 +118,7 @@ class SimLink:
         with self._lock:
             f = self._frames.get(camera)
             return None if f is None else CamFrame(f.frame_no, list(f.dets), f.jpeg, f.fps, f.kbps, f.width,
-                                                    f.height, f.at)
+                                                    f.height, f.at, f.jpeg_no)
 
     def has_camera(self, camera: str) -> bool:
         with self._lock:
@@ -222,7 +223,8 @@ class SimLink:
             f.kbps = nbytes * 8 / 1000.0 * max(f.fps, 0.1)
             f.frame_no += 1
             f.dets = dets
-            f.jpeg = buf.tobytes() if ok else f.jpeg
+            if ok:
+                f.jpeg, f.jpeg_no = buf.tobytes(), f.frame_no
             f.width, f.height, f.at = w, h, now
 
     # ------------------------------------------------------------------ giao thức
@@ -311,7 +313,7 @@ class EdgeLink(SimLink):
                 cf.dets = [Detection((d[0], d[1], d[2], d[3]), str(d[4]), float(d[5])) for d in f["dets"]]
                 n = int(f.get("jpeg_len", 0))
                 if n:
-                    cf.jpeg, off = blob[off:off + n], off + n
+                    cf.jpeg, cf.jpeg_no, off = blob[off:off + n], cf.frame_no, off + n
         if msg.get("connected"):
             self.last_ok_at = now
         self._up = bool(msg.get("connected"))
@@ -408,6 +410,10 @@ class SimCameraSource:
     def latest_jpeg(self) -> bytes | None:
         f = self.link.frame(self.camera)
         return f.jpeg if f else None
+
+    def jpeg_frame_no(self) -> int:
+        f = self.link.frame(self.camera)
+        return f.jpeg_no if f else 0
 
     def stats(self) -> tuple[float, float | None, str | None]:
         """(kbps, rtt_ms, "WxH") đo thật từ luồng sim."""

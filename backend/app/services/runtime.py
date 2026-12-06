@@ -9,6 +9,7 @@ import logging
 import math
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -151,6 +152,7 @@ class DirectionPipeline:
         self.counter = DirectionalCounter(line_y, roi_top, roi_len)
         self.analyzer = DensityAnalyzer(roi_len, lanes)
         self.tracks = []
+        self.track_hist: deque[tuple[int, list]] = deque(maxlen=60)  # (frame_no, hàng track) ~6 s, để hộp khớp ảnh
         self.last_frame_ts: float | None = None
         self.offline_since: float | None = None
         self.level = "LOW"
@@ -171,6 +173,7 @@ class DirectionPipeline:
         dt = min(max(dt, 0.02), 1.0)
         self.last_frame_ts = now
         self.tracks = self.tracker.update(dets, dt)
+        self.track_hist.append((cam.frame_no, self._rows(self.tracks)))  # chụp lại: Track bị sửa tại chỗ
         events = self.counter.update(self.tracks, dt, now)
         self.analyzer.update(self.tracks, dt)
         return events
@@ -180,17 +183,25 @@ class DirectionPipeline:
         if self.last_frame_ts and now - self.last_frame_ts > 1.5:
             self.tracker.reset()
             self.tracks = []
+            self.track_hist.clear()
+
+    @staticmethod
+    def _rows(tracks: list) -> list:
+        return [[t.id, round(t.box[0], 4), round(t.box[1], 4), round(t.box[2], 4), round(t.box[3], 4),
+                 CLS_INDEX.get(t.cls, 0), round(t.conf, 2), int(t.stopped)] for t in tracks]
+
+    def shown_rows(self) -> list:
+        """Track của đúng khung đang hiện trên ảnh camera: qua edge, ảnh về chậm/thưa hơn số liệu YOLO."""
+        jpeg_no = getattr(self.camera.real, "jpeg_frame_no", lambda: 0)() if self.camera else 0
+        shown = [rows for no, rows in self.track_hist if no <= jpeg_no] if jpeg_no else []
+        return shown[-1] if shown else self._rows(self.tracks)
 
     def frame_payload(self) -> dict:
         cam = self.camera
         return {
             "status": cam.status if cam else "NO_CAMERA",
             "frame_no": cam.frame_no if cam else 0,
-            "tracks": [
-                [t.id, round(t.box[0], 4), round(t.box[1], 4), round(t.box[2], 4), round(t.box[3], 4),
-                 CLS_INDEX.get(t.cls, 0), round(t.conf, 2), int(t.stopped)]
-                for t in self.tracks
-            ] if cam and cam.connected else [],
+            "tracks": self.shown_rows() if cam and cam.connected else [],
         }
 
     def drop_data(self) -> None:
@@ -199,6 +210,7 @@ class DirectionPipeline:
         self.analyzer.smoothed = 0.0
         self.tracker.reset()
         self.tracks = []
+        self.track_hist.clear()
         self.level = "LOW"
 
     def detection(self) -> dict:
