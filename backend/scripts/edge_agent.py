@@ -18,7 +18,7 @@ import os
 import struct
 import time
 
-from websockets.exceptions import ConnectionClosed
+from websockets.exceptions import ConnectionClosed, InvalidStatus
 from websockets.sync.client import connect
 
 from app.vision_engine import trafficsim
@@ -74,7 +74,8 @@ def run(server: str, token: str, sims: list[str]) -> None:
                 backoff = 1.0
                 sent = {label: {} for label in links}
                 seq, inflight = 0, 0
-                jpeg_wait: set[int] = set()  # seq của các tin mang ảnh chưa được ack
+                jpeg_wait: dict[int, tuple[float, int]] = {}  # seq tin mang ảnh chưa ack → (lúc gửi, số byte)
+                stat_at, stat_n, stat_bytes, stat_ms = time.time(), 0, 0, 0.0
                 while True:
                     t0 = time.time()
                     while True:  # ack + lệnh đèn từ server
@@ -83,7 +84,9 @@ def run(server: str, token: str, sims: list[str]) -> None:
                         except TimeoutError:
                             break
                         inflight = max(0, inflight - 1)
-                        jpeg_wait.discard(cmd.get("ack"))
+                        sent_at, nbytes = jpeg_wait.pop(cmd.get("ack"), (0.0, 0))
+                        if sent_at:
+                            stat_n, stat_bytes, stat_ms = stat_n + 1, stat_bytes + nbytes, stat_ms + (time.time() - sent_at) * 1000
                         link = links.get(cmd.get("sim"))
                         if link and cmd.get("target") in ("NS_GREEN", "EW_GREEN", "AUTO"):
                             log.info("Lệnh đèn %s → %s", cmd["sim"], cmd["target"])
@@ -97,8 +100,18 @@ def run(server: str, token: str, sims: list[str]) -> None:
                             ws.send(data)
                             inflight += 1
                             if len(data) > 4 + int.from_bytes(data[:4], "big"):  # có ảnh nối sau JSON
-                                jpeg_wait.add(seq)
+                                jpeg_wait[seq] = (time.time(), len(data))
+                    if time.time() - stat_at >= 10 and stat_n:  # đo để biết lag do băng thông upload hay độ trễ mạng
+                        dt = time.time() - stat_at
+                        log.info("Ảnh lên web: %.1f bộ/s, %.0f KB/bộ, upload %.0f KB/s, gửi→ack %.0f ms",
+                                 stat_n / dt, stat_bytes / stat_n / 1024, stat_bytes / dt / 1024, stat_ms / stat_n)
+                        stat_at, stat_n, stat_bytes, stat_ms = time.time(), 0, 0, 0.0
                     time.sleep(max(0.0, 1.0 / trafficsim.FRAME_HZ - (time.time() - t0)))
+        except InvalidStatus as exc:
+            if exc.response.status_code == 403:  # sai khoá: thử lại cũng vô ích
+                raise SystemExit("Server từ chối STCS_EDGE_TOKEN (HTTP 403) — khoá không khớp Render → Environment;"
+                                 " xoá .env.edge rồi chạy lại ./run_edge.sh để nhập khoá mới")
+            log.warning("Server trả HTTP %s — thử lại sau %.0f s", exc.response.status_code, backoff)
         except (OSError, ConnectionClosed, TimeoutError) as exc:
             log.warning("Mất kết nối tới server (%s) — thử lại sau %.0f s", exc, backoff)
         time.sleep(backoff)

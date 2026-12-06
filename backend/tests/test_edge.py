@@ -80,14 +80,10 @@ def test_edge_rejects_unlisted_host(client, edge_mode):
 def test_overlay_uses_tracks_of_shown_jpeg():
     """Qua edge ảnh về thưa hơn số liệu: hộp gửi lên web phải là của khung đang hiện trong ảnh, không phải khung mới nhất."""
     from collections import deque
-    from types import SimpleNamespace
     from app.services.runtime import DirectionPipeline
 
     p = DirectionPipeline.__new__(DirectionPipeline)
     p.tracks, p.track_hist = [], deque([(3, [["f3"]]), (5, [["f5"]]), (6, [["f6"]])])
-    p.camera = SimpleNamespace(real=SimpleNamespace(jpeg_frame_no=lambda: 5))
-    assert p.shown_rows() == [["f5"]]
-    p.camera.real.jpeg_frame_no = lambda: 4  # khung ảnh bị bỏ qua khi tracker poll → lấy khung gần nhất trước đó
-    assert p.shown_rows() == [["f3"]]
-    p.camera.real = SimpleNamespace()  # camera RTSP thường: ảnh luôn mới → track hiện tại
-    assert p.shown_rows() == []
+    assert p.shown_rows(5) == [["f5"]]
+    assert p.shown_rows(4) == [["f3"]]  # khung ảnh bị bỏ qua khi tracker poll → lấy khung gần nhất trước đó
+    assert p.shown_rows(0) == []  # camera RTSP thường: ảnh luôn mới → track hiện tại

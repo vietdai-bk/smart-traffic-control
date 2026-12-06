@@ -411,9 +411,10 @@ class SimCameraSource:
         f = self.link.frame(self.camera)
         return f.jpeg if f else None
 
-    def jpeg_frame_no(self) -> int:
+    def latest_frame(self) -> tuple[bytes | None, int]:
+        """(JPEG, frame_no của khung trong ảnh) lấy cùng lúc, để gửi kèm đúng hộp của khung đó."""
         f = self.link.frame(self.camera)
-        return f.jpeg_no if f else 0
+        return (f.jpeg, f.jpeg_no) if f else (None, 0)
 
     def stats(self) -> tuple[float, float | None, str | None]:
         """(kbps, rtt_ms, "WxH") đo thật từ luồng sim."""

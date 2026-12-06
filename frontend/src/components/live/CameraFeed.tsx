@@ -1,19 +1,12 @@
 import clsx from "clsx";
 import { Maximize2, Minimize2, RefreshCw, VideoOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useLive } from "@/context/LiveContext";
 import { getTicket } from "@/lib/api";
 import { CAM_STATUS_COLOR, DIR_LABEL, HEAD_COLOR, LEVEL_COLOR } from "@/lib/format";
-import type { Direction, DirectionMetrics, FrameTrack, FramesMessage, HeadColor } from "@/lib/types";
+import type { Direction, DirectionMetrics, FrameTrack, HeadColor } from "@/lib/types";
 import { Badge, Dot } from "../ui/primitives";
+import { readMjpeg } from "./mjpeg";
 import { drawOverlay } from "./overlay";
-
-interface FrameState {
-  t: number;
-  tracks: Map<number, FrameTrack>;
-}
-
-const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 
 export function CameraFeed({
   direction,
@@ -32,24 +25,15 @@ export function CameraFeed({
   expanded?: boolean;
   onToggleExpand?: () => void;
 }) {
-  const { subscribeFrames } = useLive();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const prevRef = useRef<FrameState | null>(null);
-  const curRef = useRef<FrameState | null>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
+  // Hộp YOLO của đúng ảnh đang hiện: đến cùng ảnh trong luồng MJPEG, chỉ đổi khi ảnh đó đã hiện xong
+  const tracksRef = useRef<FrameTrack[]>([]);
   const optsRef = useRef({ showBoxes, showRoi, metrics });
   optsRef.current = { showBoxes, showRoi, metrics };
 
   const cam = metrics?.camera;
-
-  useEffect(() => {
-    return subscribeFrames((f: FramesMessage) => {
-      const c = f.cameras[direction];
-      if (!c) return;
-      prevRef.current = curRef.current;
-      curRef.current = { t: performance.now(), tracks: new Map(c.tracks.map((t) => [t[0], t])) };
-    });
-  }, [subscribeFrames, direction]);
 
   // Lớp phủ: ROI, vạch đếm, track YOLO (canvas trong suốt đặt trên ảnh camera)
   useEffect(() => {
@@ -80,17 +64,9 @@ export function CameraFeed({
       const { w, h, dpr } = size;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      const cur = curRef.current;
       if (!m?.camera || m.camera.status === "OFFLINE") return;
       ctx.scale(dpr, dpr);
-      const prev = prevRef.current;
-      const k = prev && cur ? Math.min(1, (performance.now() - cur.t) / 100) : 1;
-      const trs: FrameTrack[] = [];
-      cur?.tracks.forEach((t, id) => {
-        const p = prev?.tracks.get(id);
-        trs.push(p ? [t[0], lerp(p[1], t[1], k), lerp(p[2], t[2], k), lerp(p[3], t[3], k), lerp(p[4], t[4], k), t[5], t[6], t[7]] : t);
-      });
-      drawOverlay(ctx, w, h, m.geometry.roi, m.geometry.counting_line, trs, sr, sb);
+      drawOverlay(ctx, w, h, m.geometry.roi, m.geometry.counting_line, tracksRef.current, sr, sb);
     };
     render();
     return () => {
@@ -106,36 +82,54 @@ export function CameraFeed({
   const camId = cam?.id;
   const wantStream = Boolean(camId != null && !off);
 
-  // Luồng MJPEG: xin vé dùng một lần rồi mới gắn src (không đặt JWT lên URL). Vé chỉ dùng được một lần,
-  // nên khi <img> lỗi/rớt kết nối thì xin vé mới (streamReload) với độ trễ tăng dần (streamFails).
-  const [streamSrc, setStreamSrc] = useState<string | null>(null);
-  const [streamReload, setStreamReload] = useState(0);
-  const streamFails = useRef(0);
-  const retryStream = () => {
-    streamFails.current += 1;
-    setStreamReload((n) => n + 1);
-  };
+  // Luồng MJPEG đọc bằng fetch để lấy được hộp YOLO đi kèm từng ảnh. Vé (không đặt JWT lên URL) chỉ dùng
+  // được một lần, nên rớt kết nối thì xin vé mới với độ trễ tăng dần.
+  const [hasFrame, setHasFrame] = useState(false);
   useEffect(() => {
-    setStreamSrc(null);
+    setHasFrame(false);
+    tracksRef.current = [];
     if (!wantStream || camId == null) return;
-    let cancelled = false;
-    const fails = streamFails.current;
-    const delay = fails === 0 ? 0 : Math.min(1000 * 2 ** Math.min(fails, 4), 15000);
-    const timer = window.setTimeout(() => {
-      getTicket("stream", camId)
-        .then((t) => {
-          if (!cancelled) setStreamSrc(`/api/cameras/${camId}/stream.mjpg?ticket=${encodeURIComponent(t)}`);
-        })
-        .catch(() => {
-          if (!cancelled) retryStream();
-        });
-    }, delay);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
+    const ctrl = new AbortController();
+    let fails = 0;
+    let timer = 0;
+    let shown = "";
+    let pending = "";
+    const run = async () => {
+      try {
+        const t = await getTicket("stream", camId);
+        const res = await fetch(`/api/cameras/${camId}/stream.mjpg?ticket=${encodeURIComponent(t)}`, { signal: ctrl.signal });
+        if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+        for await (const part of readMjpeg(res.body)) {
+          const img = imgRef.current;
+          if (!img) continue;
+          fails = 0;
+          const url = URL.createObjectURL(new Blob([part.jpeg], { type: "image/jpeg" }));
+          if (pending) URL.revokeObjectURL(pending); // ảnh trước chưa kịp hiện thì bỏ
+          pending = url;
+          img.onload = () => {
+            if (shown) URL.revokeObjectURL(shown);
+            shown = url;
+            pending = "";
+            tracksRef.current = part.tracks;
+            setHasFrame(true);
+          };
+          img.src = url;
+        }
+      } catch {
+        // rớt mạng / vé hết hạn: thử lại bên dưới
+      }
+      if (ctrl.signal.aborted) return;
+      fails += 1;
+      timer = window.setTimeout(run, Math.min(1000 * 2 ** Math.min(fails, 4), 15000));
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantStream, camId, streamReload]);
+    run();
+    return () => {
+      ctrl.abort();
+      window.clearTimeout(timer);
+      if (shown) URL.revokeObjectURL(shown);
+      if (pending) URL.revokeObjectURL(pending);
+    };
+  }, [wantStream, camId]);
 
   return (
     <div
@@ -174,13 +168,11 @@ export function CameraFeed({
 
       {/* Khung hình Video / Canvas */}
       <div ref={wrapRef} className="relative aspect-video w-full bg-slate-950/20">
-        {cam && !off && streamSrc && (
+        {cam && !off && (
           <img
-            src={streamSrc}
-            onLoad={() => (streamFails.current = 0)}
-            onError={retryStream}
+            ref={imgRef}
             alt={`Camera ${cam.code}`}
-            className="absolute inset-0 h-full w-full object-cover"
+            className={clsx("absolute inset-0 h-full w-full object-cover", !hasFrame && "invisible")}
           />
         )}
         <canvas ref={canvasRef} className="pointer-events-none absolute inset-0" aria-hidden="true" />

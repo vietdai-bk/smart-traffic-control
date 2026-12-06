@@ -270,3 +270,6 @@ class OpenCVSource:
     def latest_jpeg(self) -> bytes | None:
         with self._lock:
             return self._jpeg
+
+    def latest_frame(self) -> tuple[bytes | None, int]:
+        return self.latest_jpeg(), 0  # ảnh luôn là khung mới nhất → hộp hiện tại

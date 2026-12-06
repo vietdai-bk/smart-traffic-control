@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
@@ -206,10 +207,13 @@ async def mjpeg(cid: int, ticket: str = Query(...)):
     async def gen():
         last = None
         while True:
-            jpeg = src.latest_jpeg()
+            jpeg, jpeg_no = src.latest_frame()
             if jpeg is not None and jpeg is not last:
                 last = jpeg
-                yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpeg + b"\r\n"
+                # hộp YOLO của đúng khung trong ảnh đi cùng ảnh → web vẽ không lệch dù mạng chậm
+                rows = json.dumps(p.shown_rows(jpeg_no) if p.camera.connected else [], separators=(",", ":"))
+                yield (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\nX-Tracks: %s\r\n\r\n"
+                       % (len(jpeg), rows.encode()) + jpeg + b"\r\n")
             await asyncio.sleep(0.05)
 
     return StreamingResponse(gen(), media_type="multipart/x-mixed-replace; boundary=frame")

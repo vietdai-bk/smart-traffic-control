@@ -190,9 +190,8 @@ class DirectionPipeline:
         return [[t.id, round(t.box[0], 4), round(t.box[1], 4), round(t.box[2], 4), round(t.box[3], 4),
                  CLS_INDEX.get(t.cls, 0), round(t.conf, 2), int(t.stopped)] for t in tracks]
 
-    def shown_rows(self) -> list:
-        """Track của đúng khung đang hiện trên ảnh camera: qua edge, ảnh về chậm/thưa hơn số liệu YOLO."""
-        jpeg_no = getattr(self.camera.real, "jpeg_frame_no", lambda: 0)() if self.camera else 0
+    def shown_rows(self, jpeg_no: int) -> list:
+        """Track của khung `jpeg_no` (khung trong ảnh camera): qua edge, ảnh về chậm/thưa hơn số liệu YOLO."""
         shown = [rows for no, rows in self.track_hist if no <= jpeg_no] if jpeg_no else []
         return shown[-1] if shown else self._rows(self.tracks)
 
@@ -201,7 +200,7 @@ class DirectionPipeline:
         return {
             "status": cam.status if cam else "NO_CAMERA",
             "frame_no": cam.frame_no if cam else 0,
-            "tracks": self.shown_rows() if cam and cam.connected else [],
+            "tracks": self._rows(self.tracks) if cam and cam.connected else [],
         }
 
     def drop_data(self) -> None:
