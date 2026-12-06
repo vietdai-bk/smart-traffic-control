@@ -28,7 +28,7 @@ log = logging.getLogger("stcs.edge")
 
 
 CAMS = list(SIM_CAMERAS.values())
-JPEG_INFLIGHT = 2  # số bộ ảnh tối đa đang trên đường; 1 thì mỗi bộ phải chờ trọn một vòng RTT tới cloud
+JPEG_INFLIGHT = 1  # số bộ ảnh tối đa đang trên đường; upload nhà là nút thắt nên gối thêm bộ chỉ làm ảnh chờ lâu hơn
 
 
 def build_message(link: SimLink, sent: dict[str, float], with_jpeg: bool = False, seq: int = 0) -> bytes:
@@ -122,7 +122,7 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--server", required=True, help="ví dụ wss://stcs.onrender.com (local: ws://127.0.0.1:8010)")
     p.add_argument("--sim", action="append", help="host:port của app TrafficSim (lặp lại được); mặc định 127.0.0.1:9000")
-    p.add_argument("--jpeg-width", type=int, default=640, help="chiều rộng ảnh gửi lên web")
+    p.add_argument("--jpeg-width", type=int, default=480, help="chiều rộng ảnh gửi lên web")
     a = p.parse_args()
     token = os.environ.get("STCS_EDGE_TOKEN", "")
     if not token:
