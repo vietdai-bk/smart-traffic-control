@@ -165,7 +165,7 @@ backend/.venv/bin/pip install -r backend/requirements-vision.txt
 ```
 
 Vào *Nút giao & Cấu hình → Camera*, đổi nguồn sang `RTSP` / `HTTP` / `FILE` và nhập Stream URL. Luồng đã chú thích AI
-được phục vụ qua MJPEG `GET /api/cameras/{id}/stream.mjpg`. Trọng số `*.pt` và video mẫu không được commit (xem `.gitignore`).
+được phục vụ qua MJPEG `GET /api/cameras/{id}/stream.mjpg`. Video mẫu và các trọng số `*.pt` khác không được commit (xem `.gitignore`); riêng model YOLO nhóm đã train (5 lớp: bus, car, motorbike, suv, truck; mAP50 0,986) có sẵn ở `backend/yolo/models/vehicle_detection.pt`.
 
 ## 8. Biến môi trường
 
@@ -202,7 +202,7 @@ cd frontend && npx tsc -b --noEmit
 - `tests/test_safety_fsm.py` – ma trận xung đột, trình tự bắt buộc, min green, fuzz 30.000 bước lệnh, fail-safe, Webster.
 - `tests/test_api.py` – đăng nhập/khoá tạm, RBAC, xác nhận an toàn (HTTP 428), FAILSAFE khi mất camera, cấu hình, thống kê.
 - `tests/test_llm.py` – lớp kiểm tra đầu ra LLM, trọng số Webster, luồng Tư vấn → Duyệt, chặn đầu ra sai schema,
-  trợ lý chỉ thực thi sau xác nhận, vai trò Người xem. LLM được giả lập — **không cần khoá Groq để chạy test**.
+  trợ lý chỉ thực thi sau xác nhận, quyền của vai trò Người quản lý. LLM được giả lập — **không cần khoá Groq để chạy test**.
 
 ## 10. Cấu trúc mã nguồn
 

@@ -27,6 +27,8 @@ backend/data/
 
 # Trọng số mô hình & video thử nghiệm (tải riêng, không commit)
 *.pt
+# ngoại lệ: model YOLO nhóm đã train (5,5 MB) để ai clone về cũng chạy đúng model
+!backend/yolo/models/vehicle_detection.pt
 *.onnx
 *.engine
 *.mp4
